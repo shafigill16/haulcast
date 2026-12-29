@@ -12,9 +12,10 @@ from django.core.cache import caches
 
 from .alternatives import ROUTES_WANTED, three_routes
 from .domain.corridor import corridor_cells, simplify, snap_points
-from .domain.forecast import HOUR, HourlySeries
+from .domain.departure import MIN_TIME_SAVED_S, better_departure
+from .domain.forecast import HOUR, ForecastGap, HourlySeries
 from .domain.heat import refine
-from .domain.recommend import RouteScore, explain, rank, score_route
+from .domain.recommend import RouteScore, explain, format_duration, rank, score_route
 from .domain.risk import assess, severity
 from .domain.track import MILES_PER_DEGREE, LatLon, RouteTrack
 from .providers.routing import OsrmRouter, Router, TomTomRouter
@@ -24,6 +25,10 @@ from .providers.weather import OpenMeteo
 CHECKPOINT_PLACES = 300
 HEATMAP_PLACES = 120
 HEATMAP_HOURS = 48
+
+# How much later a departure may be suggested.
+LATER_HOURS = 24
+
 CORRIDOR_SAMPLE_MILES = 5
 ROUTE_CACHE_SECONDS = 15 * 60
 
@@ -51,7 +56,8 @@ class Planner:
     def plan(self, trip: Trip) -> dict:
         tracks = self._tracks(trip)
         start = int(trip.departure.timestamp())
-        end = start + max(HEATMAP_HOURS * HOUR, *(int(t.duration_s) for t in tracks))
+        longest = max(int(track.duration_s) for track in tracks)
+        end = start + max(HEATMAP_HOURS * HOUR, LATER_HOURS * HOUR + longest)
 
         samples = [track.sample(trip.interval_miles) for track in tracks]
         spots = [(s.lat, s.lon) for route in samples for s in route]
@@ -63,9 +69,10 @@ class Planner:
         weather = self.weather.series([*snapped, *heat_cells], start, end)
 
         cells = iter(snapped)
+        places = [[weather[next(cells)] for _ in route] for route in samples]
         routes = [
-            self._route(track, route, [weather[next(cells)] for _ in route], trip)
-            for track, route in zip(tracks, samples, strict=True)
+            self._route(track, route, series, trip)
+            for track, route, series in zip(tracks, samples, places, strict=True)
         ]
         order = rank([score for score, _ in routes])
         return {
@@ -73,6 +80,7 @@ class Planner:
             "timezone": str(trip.departure.tzinfo),
             "weather_grid_miles": round(step * MILES_PER_DEGREE),
             "recommendation": explain([routes[i][0] for i in order]),
+            "better_departure": self._better_departure(tracks, samples, places, trip),
             "routes": [routes[i][1] | {"rank": n} for n, i in enumerate(order, start=1)],
             "heatmap": self._heatmap(heat_step, heat_cells, set(snapped), weather, start, trip),
         }
@@ -88,6 +96,45 @@ class Planner:
             if len(tracks) == ROUTES_WANTED:
                 caches["routes"].set(key, tracks, ROUTE_CACHE_SECONDS)
         return tracks
+
+    @staticmethod
+    def _better_departure(tracks, samples, places, trip: Trip) -> dict | None:
+        """The same routes, with the same driving times, for every hour of the next day."""
+        start = trip.departure.timestamp()
+
+        def score(delay_h: int, track: RouteTrack, route, series) -> RouteScore:
+            leave = start + delay_h * HOUR
+            levels = [
+                assess(place.at(leave + sample.seconds), trip.load_lb).level
+                for sample, place in zip(route, series, strict=True)
+            ]
+            return score_route([sample.mile for sample in route], levels, track.duration_s)
+
+        scores = []
+        for delay_h in range(LATER_HOURS + 1):
+            try:
+                options = zip(tracks, samples, places, strict=True)
+                scores.append([score(delay_h, *option) for option in options])
+            except ForecastGap:
+                break  # The forecast ends here. The hours before it still count.
+        best = better_departure(scores)
+        if best is None:
+            if any(route.is_open for hour in scores for route in hour):
+                return None
+            text = f"No departure in the {LATER_HOURS} hours after this one has an open route."
+            return {"departure": None, "text": text}
+
+        # Worked out in UTC, because the clocks may change before the truck leaves.
+        departure = trip.departure.astimezone(UTC) + timedelta(hours=best.delay_h)
+        local = departure.astimezone(trip.departure.tzinfo)
+        text = (
+            f"Leave {_clock(local)} instead for a route with {best.describe()}. "
+            f"It takes {format_duration(best.score.duration_s)}"
+        )
+        if best.saved_s >= MIN_TIME_SAVED_S:
+            text += f" and still arrives {format_duration(best.saved_s)} sooner"
+        text += "."
+        return {"departure": local.strftime("%Y-%m-%dT%H:%M"), "text": text}
 
     @staticmethod
     def _heatmap(step, cells, checkpoint_places, weather, start: int, trip: Trip) -> dict:
@@ -139,7 +186,7 @@ class Planner:
             "arrival": checkpoints[-1]["eta"],
             "is_open": score.is_open,
             "max_level": max(levels).name,
-            "average_risk": score.rounded_risk,
+            "average_risk": round(score.average_risk, 1),
             "miles_by_level": {k.name: round(v, 1) for k, v in score.miles_by_level.items()},
             "line": [
                 [round(lon, 5), round(lat, 5)]
@@ -147,6 +194,10 @@ class Planner:
             ],
             "checkpoints": checkpoints,
         }
+
+
+def _clock(when: datetime) -> str:
+    return f"{when:%a} {when.hour % 12 or 12}:{when:%M %p}"
 
 
 @cache

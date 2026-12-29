@@ -21,6 +21,7 @@ let answer: () => Response
 let sent: unknown
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/')
   answer = () => json(plan)
   sent = null
   vi.stubGlobal(
@@ -95,4 +96,47 @@ it('lists every checkpoint of a route on request', async () => {
   const [first] = await screen.findAllByRole('article')
   await userEvent.click(within(first).getByRole('button', { name: 'Show checkpoints' }))
   expect(within(first).getAllByRole('row')).toHaveLength(3)
+})
+
+it('plans the better departure on request', async () => {
+  const text = 'Leave Thu 3:00 AM instead for a route with no Severe or High miles.'
+  answer = () => json({ ...plan, better_departure: { departure: '2027-01-03T03:00', text } })
+  render(<App />)
+  await submit()
+  expect(await screen.findByText(text)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Plan this departure' }))
+  await waitFor(() => expect(sent).toMatchObject({ departure: '2027-01-03T03:00' }))
+  expect(screen.getByLabelText('Departure')).toHaveValue('2027-01-03T03:00')
+  expect(screen.getByRole('combobox', { name: 'From' })).toHaveValue(places[0].name)
+})
+
+it('has nothing to click when no departure helps', async () => {
+  answer = () =>
+    json({ ...plan, better_departure: { departure: null, text: 'No departure helps.' } })
+  render(<App />)
+  await submit()
+  expect(await screen.findByText('No departure helps.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Plan this departure' })).toBeNull()
+})
+
+it('plans the trip in a shared link at once', async () => {
+  const { unmount } = render(<App />)
+  await submit()
+  await screen.findAllByRole('article')
+  const first = sent
+  unmount()
+  sent = null
+  render(<App />)
+  await screen.findAllByRole('article')
+  expect(sent).toEqual(first)
+  expect(screen.getByRole('combobox', { name: 'To' })).toHaveValue(chicago[0].name)
+})
+
+it('copies the link of the trip on screen', async () => {
+  const user = userEvent.setup()
+  render(<App />)
+  await submit()
+  await user.click(await screen.findByRole('button', { name: 'Copy link' }))
+  expect(await navigator.clipboard.readText()).toBe(window.location.href)
+  expect(screen.getByRole('button', { name: 'Link copied' })).toBeInTheDocument()
 })

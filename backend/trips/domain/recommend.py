@@ -5,6 +5,9 @@ from dataclasses import dataclass
 
 from .risk import RiskLevel
 
+# Average risk this close, in levels, counts as equal: chasing less could cost hours of driving.
+EQUAL_RISK = 0.25
+
 
 @dataclass(frozen=True)
 class RouteScore:
@@ -21,23 +24,13 @@ class RouteScore:
         return round(self.miles_by_level[level])
 
     @property
-    def rounded_risk(self) -> float:
-        """To a tenth of a level: chasing less could add hours of driving for nothing."""
-        return round(self.average_risk, 1)
-
-    @property
-    def sort_key(self) -> tuple:
-        """Fewest Severe miles, fewest High miles, lowest average risk, shortest time.
-
-        Routes with No Travel miles come after every open route.
-        """
+    def danger(self) -> tuple:
+        """What makes a route worse, most serious first. Any No Travel mile outweighs the rest."""
         return (
             not self.is_open,
             self.miles(RiskLevel.NO_TRAVEL),
             self.miles(RiskLevel.SEVERE),
             self.miles(RiskLevel.HIGH),
-            self.rounded_risk,
-            self.duration_s,
         )
 
 
@@ -57,18 +50,28 @@ def score_route(
 
 
 def rank(scores: Sequence[RouteScore]) -> list[int]:
-    """Indexes of the routes, best first."""
-    return sorted(range(len(scores)), key=lambda i: scores[i].sort_key)
+    """Indexes of the routes, best first.
+
+    Fewest No Travel, Severe and High miles, then lowest average risk, then shortest time.
+    """
+    left = list(range(len(scores)))
+    order = []
+    while left:
+        least = min(scores[i].danger for i in left)
+        safest = [i for i in left if scores[i].danger == least]
+        lowest = min(scores[i].average_risk for i in safest)
+        equal = [i for i in safest if scores[i].average_risk <= lowest + EQUAL_RISK]
+        best = min(equal, key=lambda i: scores[i].duration_s)
+        order.append(best)
+        left.remove(best)
+    return order
 
 
 def explain(ranked: Sequence[RouteScore]) -> str:
-    """Why the first route won, in one or two sentences. Follows `sort_key` rule by rule."""
+    """Why the first route won, in one or two sentences. Follows `rank` rule by rule."""
     best = ranked[0]
     if not best.is_open:
-        return (
-            f"Do not depart at this time. Even the best route has {_closed_miles(best)}. "
-            "Try another departure time."
-        )
+        return f"Do not depart at this time. Even the best route has {_closed_miles(best)}."
     if len(ranked) == 1:
         return "This is the only route found."
     second = ranked[1]
@@ -77,7 +80,7 @@ def explain(ranked: Sequence[RouteScore]) -> str:
 
     extra = best.duration_s - min(score.duration_s for score in ranked)
     cost = (
-        f"It takes {_duration(extra)} longer than the fastest."
+        f"It takes {format_duration(extra)} longer than the fastest."
         if extra >= 60
         else "It is also the fastest."
     )
@@ -85,13 +88,13 @@ def explain(ranked: Sequence[RouteScore]) -> str:
         mine, theirs = best.miles(level), second.miles(level)
         if mine != theirs:
             return f"{mine or 'No'} {name} miles, against {theirs} on the next best route. {cost}"
-    if best.rounded_risk != second.rounded_risk:
+    if second.average_risk > best.average_risk + EQUAL_RISK:
         return (
-            f"Lowest average risk: {best.rounded_risk}, against {second.rounded_risk} "
+            f"Lowest average risk: {best.average_risk:.1f}, against {second.average_risk:.1f} "
             f"on the next best route. {cost}"
         )
-    faster = _duration(second.duration_s - best.duration_s)
-    return f"Weather risk is equal on the best two routes, and this one is {faster} faster."
+    faster = format_duration(second.duration_s - best.duration_s)
+    return f"Weather risk is about equal on the best two routes, and this one is {faster} faster."
 
 
 def _closed_miles(score: RouteScore) -> str:
@@ -99,6 +102,6 @@ def _closed_miles(score: RouteScore) -> str:
     return f"{miles} No Travel mile{'' if miles == 1 else 's'}"
 
 
-def _duration(seconds: float) -> str:
+def format_duration(seconds: float) -> str:
     hours, minutes = divmod(round(seconds / 60), 60)
     return f"{hours} h {minutes} min" if hours else f"{minutes} min"

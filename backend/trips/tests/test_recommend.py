@@ -54,8 +54,19 @@ def test_route_open_only_without_no_travel_miles():
     assert not make(no_travel=0.1).is_open
 
 
-def test_a_tiny_risk_difference_does_not_cost_hours():
-    assert rank([make(avg=0.18, seconds=55_800), make(avg=0.23, seconds=47_200)])[0] == 1
+def test_nearly_equal_risk_does_not_cost_hours():
+    assert rank([make(avg=0.02, seconds=57_800), make(avg=0.15, seconds=37_000)])[0] == 1
+
+
+def test_there_is_no_cliff_between_nearly_equal_risks():
+    for low in (0.0, 0.04, 0.06, 0.24, 0.26, 0.49, 0.51):
+        assert rank([make(avg=low, seconds=200), make(avg=low + 0.2, seconds=100)])[0] == 1
+        assert rank([make(avg=low, seconds=200), make(avg=low + 0.3, seconds=100)])[0] == 0
+
+
+def test_every_route_is_ranked_once():
+    scores = [make(avg=0.5), make(severe=3), make(no_travel=1), make(avg=0.1, seconds=5)]
+    assert rank(scores) == [3, 0, 1, 2]
 
 
 def test_reason_names_the_first_rule_that_separates_the_best_two():
@@ -80,7 +91,7 @@ def test_reason_for_average_risk():
 
 def test_reason_for_travel_time():
     assert explain([make(seconds=7200), make(seconds=11_000)]) == (
-        "Weather risk is equal on the best two routes, and this one is 1 h 3 min faster."
+        "Weather risk is about equal on the best two routes, and this one is 1 h 3 min faster."
     )
 
 
@@ -92,8 +103,7 @@ def test_reason_when_the_next_route_is_closed():
 
 def test_no_route_is_recommended_when_all_are_closed():
     assert explain([make(no_travel=0.3), make(no_travel=12)]) == (
-        "Do not depart at this time. Even the best route has 1 No Travel mile. "
-        "Try another departure time."
+        "Do not depart at this time. Even the best route has 1 No Travel mile."
     )
 
 

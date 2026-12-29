@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -223,3 +224,87 @@ def test_the_plan_explains_its_recommendation(plan):
     data = plan().json()
     assert data["recommendation"].endswith("this one is 1 h 0 min faster.")
     assert [route["duration_s"] for route in data["routes"][:2]] == [9 * HOUR, 10 * HOUR]
+
+
+class StormUntil(StormInTheSouth):
+    """60 mph wind everywhere until some hours after departure, then calm."""
+
+    def __init__(self, hours):
+        self.hours = hours
+
+    def series(self, cells, start, end):
+        base = start - start % HOUR
+        count = (end - start) // HOUR + 3
+        wind = [60 if h <= self.hours else 5 for h in range(count)]
+        zero = [0] * count
+        place = HourlySeries(base, wind, wind, zero, zero, "America/Chicago")
+        return dict.fromkeys(cells, place)
+
+
+def test_suggests_leaving_after_the_storm(plan):
+    asked = (timezone.now() + timedelta(hours=5)).replace(minute=0)
+    data = plan(Planner(Router(), StormUntil(3)), departure=asked.strftime("%Y-%m-%dT%H:%M")).json()
+    local = datetime.fromisoformat(data["routes"][0]["checkpoints"][0]["eta"])
+    better = data["better_departure"]
+    assert data["recommendation"].startswith("Do not depart")
+    assert better["departure"] == (local + timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M")
+    assert "no Severe or High miles" in better["text"]
+
+
+def test_the_suggested_departure_really_is_better(plan):
+    planner = Planner(Router(), StormUntil(3))
+    asked = (timezone.now() + timedelta(hours=5)).replace(minute=0).strftime("%Y-%m-%dT%H:%M")
+    suggested = plan(planner, departure=asked).json()["better_departure"]["departure"]
+
+    class SameStorm(StormUntil):
+        def series(self, cells, start, end):
+            return super().series(cells, start - 4 * HOUR, end)
+
+    again = plan(Planner(Router(), SameStorm(3)), departure=suggested).json()
+    assert again["routes"][0]["is_open"] and again["better_departure"] is None
+
+
+def test_says_so_when_no_departure_helps(plan):
+    better = plan(Planner(Router(), StormUntil(500))).json()["better_departure"]
+    assert better["departure"] is None
+    assert better["text"] == "No departure in the 24 hours after this one has an open route."
+
+
+def test_no_suggestion_when_the_weather_is_calm(plan):
+    assert plan(Planner(Router(), StormUntil(-1))).json()["better_departure"] is None
+
+
+def test_a_gap_late_in_the_forecast_does_not_spoil_the_plan(plan):
+    class LongWay(Router):
+        def routes(self, stops, departure, load_lb):
+            return [track(40.0, 45 * HOUR), track(42.0, 46 * HOUR), track(44.0, 47 * HOUR)]
+
+    class EndsEarly(StormUntil):
+        def series(self, cells, start, end):
+            found = super().series(cells, start, end)
+            place = next(iter(found.values()))
+            wind = [mph if hour < 54 else None for hour, mph in enumerate(place.wind)]
+            return dict.fromkeys(found, replace(place, wind=wind))
+
+    better = plan(Planner(LongWay(), EndsEarly(3))).json()["better_departure"]
+    assert "no Severe or High miles" in better["text"]
+
+
+def test_the_suggestion_says_when_waiting_still_arrives_sooner(plan):
+    class ShortRoadBlocked(StormUntil):
+        """The storm covers only the road below 41 degrees north."""
+
+        def series(self, cells, start, end):
+            stormy = super().series(cells, start, end)
+            calm = StormUntil(-1).series(cells, start, end)
+            return {cell: (stormy if cell[0] < 41 else calm)[cell] for cell in cells}
+
+    class ShortAndLong(Router):
+        def routes(self, stops, departure, load_lb):
+            return [track(40.0, 8 * HOUR), track(43.0, 15 * HOUR), track(45.0, 16 * HOUR)]
+
+    asked = (timezone.now() + timedelta(hours=5)).replace(minute=0).strftime("%Y-%m-%dT%H:%M")
+    better = plan(Planner(ShortAndLong(), ShortRoadBlocked(1)), departure=asked).json()
+    assert better["better_departure"]["text"].endswith(
+        "It takes 8 h 0 min and still arrives 5 h 0 min sooner."
+    )

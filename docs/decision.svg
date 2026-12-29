@@ -130,7 +130,7 @@
   <circle cx="752" cy="388" r="11" fill="#1f4e8c"/>
   <text class="step" x="752" y="392.5" text-anchor="middle">4</text>
   <text class="label" x="774" y="385" style="font-size:13.5px;font-weight:600">Lowest average risk</text>
-  <text class="note" x="774" y="402">Compared to a tenth of a level</text>
+  <text class="note" x="774" y="402">Within a quarter of a level counts as equal</text>
   <circle cx="752" cy="430" r="11" fill="#1f4e8c"/>
   <text class="step" x="752" y="434.5" text-anchor="middle">5</text>
   <text class="label" x="774" y="427" style="font-size:13.5px;font-weight:600">Shortest time</text>

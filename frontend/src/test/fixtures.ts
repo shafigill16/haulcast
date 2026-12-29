@@ -44,6 +44,7 @@ export const plan: Plan = {
   timezone: 'America/Chicago',
   weather_grid_miles: 3,
   recommendation: 'It has no Severe miles.',
+  better_departure: null,
   routes: [
     route(),
     route({

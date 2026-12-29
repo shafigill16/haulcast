@@ -12,20 +12,24 @@ import PlaceField from './PlaceField'
 import { nextHour } from './trip'
 
 interface Props {
+  /** The trip to start from, for example from a shared link. */
+  initial: TripRequest | null
   busy: boolean
   onSubmit: (trip: TripRequest) => void
 }
 
 type Errors = Partial<Record<'origin' | 'destination' | 'departure' | 'load', string>>
 
-export default memo(function TripForm({ busy, onSubmit }: Props) {
-  const [origin, setOrigin] = useState<Place | null>(null)
-  const [destination, setDestination] = useState<Place | null>(null)
+export default memo(function TripForm({ initial, busy, onSubmit }: Props) {
+  const [origin, setOrigin] = useState<Place | null>(initial?.origin ?? null)
+  const [destination, setDestination] = useState<Place | null>(initial?.destination ?? null)
   // Until the driver picks a time, it is the next hour on the clock at the origin.
-  const [chosen, setChosen] = useState<string | null>(null)
+  const [chosen, setChosen] = useState<string | null>(initial?.departure ?? null)
   const departure = chosen ?? nextHour(origin?.timezone)
-  const [load, setLoad] = useState('35000')
-  const [spacing, setSpacing] = useState<TripRequest['interval_miles']>(25)
+  const [load, setLoad] = useState(String(initial?.load_lb ?? 35000))
+  const [spacing, setSpacing] = useState<TripRequest['interval_miles']>(
+    initial?.interval_miles ?? 25,
+  )
   const [errors, setErrors] = useState<Errors>({})
 
   function submit(event: FormEvent) {

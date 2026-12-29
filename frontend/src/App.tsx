@@ -2,13 +2,19 @@ import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Link from '@mui/material/Link'
 import Typography from '@mui/material/Typography'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { planTrip, type Checkpoint, type Plan, type TripRequest } from './api'
 import RouteCard from './RouteCard'
 import TripForm from './TripForm'
 import TripMap from './TripMap'
+import Verdict from './Verdict'
+import { linkFor, tripFrom } from './link'
 
 export default function App() {
+  // The trip the form starts from. A new object starts the form afresh with its values.
+  const [start, setStart] = useState(() => tripFrom(window.location.search))
+  // The trip behind the plan on screen.
+  const [planned, setPlanned] = useState<TripRequest | null>(null)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -23,12 +29,28 @@ export default function App() {
       setHovered(null)
       setSelected(0)
       setPlan(next)
+      setPlanned(trip)
+      window.history.replaceState(null, '', linkFor(trip))
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Planning failed. Try again.')
     } finally {
       setBusy(false)
     }
   }, [])
+
+  // A shared link plans its trip at once, and only once.
+  const linked = useRef(start)
+  useEffect(() => {
+    if (linked.current) void compare(linked.current)
+    linked.current = null
+  }, [compare])
+
+  function changeDeparture(departure: string) {
+    if (!planned) return
+    const trip = { ...planned, departure }
+    setStart(trip)
+    void compare(trip)
+  }
 
   return (
     <Box
@@ -55,7 +77,7 @@ export default function App() {
           <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
             Truck routes compared by the weather on the way.
           </Typography>
-          <TripForm busy={busy} onSubmit={compare} />
+          <TripForm key={start?.departure} initial={start} busy={busy} onSubmit={compare} />
           {error && (
             <Alert severity="error" sx={{ mt: 1.5 }}>
               {error}
@@ -66,11 +88,12 @@ export default function App() {
         <Box component="section" aria-label="Routes" sx={{ order: 3, bgcolor: 'background.paper' }}>
           {plan && (
             <>
-              <Typography
-                sx={{ px: 2.5, py: 2, borderTop: 1, borderColor: 'divider', fontWeight: 600 }}
-              >
-                {plan.recommendation}
-              </Typography>
+              <Verdict
+                key={planned?.departure}
+                plan={plan}
+                busy={busy}
+                onDeparture={changeDeparture}
+              />
               {plan.routes.map((route, index) => (
                 <RouteCard
                   key={route.rank}

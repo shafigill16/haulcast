@@ -53,6 +53,8 @@ export interface Plan {
   weather_grid_miles: number
   /** Why the first route won, or that the driver should not depart. */
   recommendation: string
+  /** A better hour in the next day. The departure is null when every hour has a closed road. */
+  better_departure: { departure: string | null; text: string } | null
   /** Best first. */
   routes: Route[]
   heatmap: Heatmap
