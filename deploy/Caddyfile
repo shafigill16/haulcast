@@ -1,0 +1,14 @@
+# The site block for the Caddy that is already on the server. Caddy gets the certificate itself.
+haulcast.shafigill.com {
+	encode zstd gzip
+	header {
+		>Strict-Transport-Security max-age=86400
+		>X-Content-Type-Options nosniff
+		>X-Frame-Options DENY
+		>Referrer-Policy strict-origin-when-cross-origin
+	}
+	request_body {
+		max_size 16KB
+	}
+	reverse_proxy haulcast:8000
+}

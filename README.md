@@ -62,7 +62,8 @@ Where the rules leave room, these are the choices made:
 - Miles are compared to the whole mile and average risk to a tenth of a level. Finer differences are
   forecast noise, and chasing them could add hours of driving for nothing.
 - Wind means the sustained speed. Gusts are shown on the map but do not change the risk.
-- Departure is local time at the origin. Each arrival is local time at its checkpoint.
+- Departure is local time at the origin, and each arrival is local time at its checkpoint. Clock changes on
+  the way are taken into account.
 
 ## How it works
 
@@ -95,6 +96,20 @@ and it is never calmer than a checkpoint it covers.
 - The truck is assumed to weigh 35,000 lb empty and to drive at most 65 mph.
 - Departures can be up to 10 days ahead.
 - A cross-country trip takes about 20 seconds, mostly TomTom's route search.
+
+## Deploy
+
+One container serves the API and the built frontend. It runs beside an existing Caddy, on the same Docker
+network, and opens no port of its own.
+
+```sh
+docker build -t haulcast .
+cd deploy
+# .env holds TOMTOM_API_KEY, SITE_HOST (the public name) and PROXY_NETWORK (Caddy's network)
+docker compose up -d
+```
+
+Then add [`deploy/Caddyfile`](deploy/Caddyfile) to Caddy's own file and reload it.
 
 ## Credits
 
