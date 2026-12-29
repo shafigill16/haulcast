@@ -1,0 +1,139 @@
+from datetime import datetime, timedelta
+
+import pytest
+from django.utils import timezone
+
+from trips import views
+from trips.domain.forecast import HourlySeries
+from trips.domain.track import RouteTrack
+from trips.providers.errors import NoRoute, ProviderError
+from trips.services import Planner
+
+HOUR = 3600
+
+
+def track(lat, seconds):
+    points = [(lat, -100 + i * 0.5) for i in range(21)]
+    return RouteTrack(points, [i * 26.0 for i in range(21)], [seconds * i / 20 for i in range(21)])
+
+
+class Router:
+    name = "test"
+
+    def routes(self, stops, departure, load_lb):
+        return [track(40.0, 8 * HOUR), track(42.0, 9 * HOUR), track(44.0, 10 * HOUR)]
+
+
+class StormInTheSouth:
+    """46 mph wind below 41 degrees north, calm elsewhere."""
+
+    def series(self, cells, start, end):
+        hours = (end - start) // HOUR + 3
+        base = start - start % HOUR
+
+        def one(lat):
+            wind = [46 if lat < 41 else 5] * hours
+            zero = [0] * hours
+            return HourlySeries(base, wind, wind, zero, zero, "America/Chicago")
+
+        return {cell: one(cell[0]) for cell in cells}
+
+
+def body(**changes):
+    departure = timezone.now() + timedelta(hours=5)
+    place = {"name": "Here", "lat": 40, "lon": -100, "timezone": "America/Chicago"}
+    return {
+        "origin": place,
+        "destination": place | {"name": "There", "lon": -90},
+        "departure": departure.strftime("%Y-%m-%dT%H:%M"),
+        "load_lb": 20000,
+        "interval_miles": 50,
+    } | changes
+
+
+@pytest.fixture
+def plan(client, monkeypatch):
+    planner = Planner(Router(), StormInTheSouth())
+    monkeypatch.setattr(views, "get_planner", lambda: planner)
+
+    def post(planner_override=None, **changes):
+        if planner_override:
+            monkeypatch.setattr(views, "get_planner", lambda: planner_override)
+        return client.post("/api/trips/plan/", body(**changes), content_type="application/json")
+
+    return post
+
+
+def test_recommends_the_calm_route_over_the_fast_one(plan):
+    data = plan().json()
+    assert len(data["routes"]) == 3
+    best = data["routes"][0]
+    assert best["rank"] == 1 and best["duration_s"] == 9 * HOUR
+    assert data["routes"][2]["miles_by_level"]["SEVERE"] == 520
+
+
+def test_a_heavy_load_closes_the_windy_route(plan):
+    data = plan(load_lb=35000).json()
+    assert data["routes"][2]["is_open"] is False
+    assert data["routes"][2]["max_level"] == "NO_TRAVEL"
+    assert "35" not in data["routes"][0]["max_level"]
+
+
+def test_checkpoints_follow_the_interval(plan):
+    for interval, count in ((10, 53), (25, 22), (50, 12)):
+        points = plan(interval_miles=interval).json()["routes"][0]["checkpoints"]
+        assert len(points) == count
+
+
+def test_departure_is_read_in_the_origins_time_zone(plan):
+    data = plan(departure=(timezone.now() + timedelta(days=1)).strftime("%Y-%m-%dT12:00")).json()
+    first = data["routes"][0]["checkpoints"][0]
+    assert datetime.fromisoformat(first["eta"]).hour == 12
+    assert datetime.fromisoformat(first["eta"]).utcoffset() in (
+        timedelta(hours=-6),
+        timedelta(hours=-5),
+    )
+
+
+def test_heatmap_has_49_hours_for_every_point(plan):
+    heat = plan().json()["heatmap"]
+    assert len(heat["hours"]) == 49
+    assert heat["points"] and all(len(p["severity"]) == 49 for p in heat["points"])
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"load_lb": -1},
+        {"interval_miles": 30},
+        {"departure": "2020-01-01T00:00"},
+        {"departure": "2099-01-01T00:00"},
+        {"origin": {"name": "x", "lat": 99, "lon": 0, "timezone": "UTC"}},
+        {"origin": {"name": "x", "lat": 9, "lon": 0, "timezone": "Mars/Base"}},
+    ],
+)
+def test_bad_input_is_a_400(plan, changes):
+    assert plan(**changes).status_code == 400
+
+
+def test_same_origin_and_destination_is_a_400(plan):
+    assert plan(destination=body()["origin"]).status_code == 400
+
+
+@pytest.mark.parametrize(("error", "status"), [(NoRoute("none"), 422), (ProviderError("x"), 502)])
+def test_provider_failures_have_their_own_status(plan, error, status):
+    class Broken:
+        name = "broken"
+
+        def routes(self, *args):
+            raise error
+
+    response = plan(Planner(Broken(), StormInTheSouth()))
+    assert response.status_code == status
+    assert response.json()["detail"]
+
+
+def test_heatmap_agrees_with_all_low_risk(plan):
+    heat = plan(load_lb=0).json()["heatmap"]
+    calm = [p for p in heat["points"] if p["lat"] > 41]
+    assert calm and all(max(p["severity"]) < 1 for p in calm)

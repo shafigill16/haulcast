@@ -1,0 +1,135 @@
+"""Plans one trip: routes, checkpoints, weather on arrival, risk, ranking and heatmap."""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from functools import cache
+from zoneinfo import ZoneInfo
+
+import httpx
+from django.conf import settings
+
+from .domain.corridor import corridor_cells, simplify, snap_points
+from .domain.forecast import HOUR, HourlySeries
+from .domain.recommend import RouteScore, rank, score_route
+from .domain.risk import assess, severity
+from .domain.track import LatLon, RouteTrack
+from .providers.routing import OsrmRouter, Router, TomTomRouter, three_routes
+from .providers.weather import OpenMeteo
+
+# The free weather plan counts every place as a call and allows 600 a minute, 10,000 a day.
+CHECKPOINT_PLACES = 300
+HEATMAP_PLACES = 120
+HEATMAP_HOURS = 48
+CORRIDOR_SAMPLE_MILES = 5
+LINE_TOLERANCE_DEG = 0.003
+MILES_PER_DEGREE = 69
+
+
+@dataclass(frozen=True)
+class Trip:
+    origin: LatLon
+    destination: LatLon
+    departure: datetime
+    load_lb: float
+    interval_miles: int
+
+
+class Planner:
+    def __init__(self, router: Router, weather):
+        self.router, self.weather = router, weather
+
+    def plan(self, trip: Trip) -> dict:
+        tracks = three_routes(
+            self.router, trip.origin, trip.destination, trip.departure, trip.load_lb
+        )
+        start = int(trip.departure.timestamp())
+        end = start + max(HEATMAP_HOURS * HOUR, *(int(t.duration_s) for t in tracks))
+
+        samples = [track.sample(trip.interval_miles) for track in tracks]
+        spots = [(s.lat, s.lon) for route in samples for s in route]
+        step, snapped = snap_points(spots, CHECKPOINT_PLACES)
+        heat_step, heat_cells = corridor_cells(
+            [[(s.lat, s.lon) for s in t.sample(CORRIDOR_SAMPLE_MILES)] for t in tracks],
+            HEATMAP_PLACES,
+        )
+        weather = self.weather.series([*snapped, *heat_cells], start, end)
+
+        cells = iter(snapped)
+        routes = [
+            self._route(track, route, [weather[next(cells)] for _ in route], trip)
+            for track, route in zip(tracks, samples, strict=True)
+        ]
+        order = rank([score for score, _ in routes])
+        return {
+            "routing": self.router.name,
+            "weather_grid_miles": round(step * MILES_PER_DEGREE),
+            "routes": [routes[i][1] | {"rank": n} for n, i in enumerate(order, start=1)],
+            "heatmap": {
+                "step_deg": heat_step,
+                "hours": [start + h * HOUR for h in range(HEATMAP_HOURS + 1)],
+                "points": [
+                    {
+                        "lat": cell[0],
+                        "lon": cell[1],
+                        "severity": [
+                            round(severity(weather[cell].at(start + h * HOUR), trip.load_lb), 2)
+                            for h in range(HEATMAP_HOURS + 1)
+                        ],
+                    }
+                    for cell in heat_cells
+                ],
+            },
+        }
+
+    def _route(
+        self, track: RouteTrack, samples, series: list[HourlySeries], trip: Trip
+    ) -> tuple[RouteScore, dict]:
+        checkpoints, levels = [], []
+        for sample, place in zip(samples, series, strict=True):
+            eta = trip.departure + timedelta(seconds=sample.seconds)
+            when = eta.timestamp()
+            now = place.at(when)
+            result = assess(now, trip.load_lb)
+            levels.append(result.level)
+            checkpoints.append(
+                {
+                    "mile": round(sample.mile, 1),
+                    "lat": round(sample.lat, 5),
+                    "lon": round(sample.lon, 5),
+                    "eta": eta.astimezone(ZoneInfo(place.timezone)).isoformat(timespec="minutes"),
+                    "wind_mph": round(now.wind_mph, 1),
+                    "gust_mph": place.gust_at(when),
+                    "rain_in_hr": round(now.rain_in_hr, 2),
+                    "snow_in_hr": round(now.snow_in_hr, 2),
+                    "level": result.level.name,
+                    "reasons": result.reasons,
+                }
+            )
+        score = score_route([s.mile for s in samples], levels, track.duration_s)
+        return score, {
+            "distance_miles": round(track.length_miles, 1),
+            "duration_s": round(track.duration_s),
+            "arrival": checkpoints[-1]["eta"],
+            "is_open": score.is_open,
+            "max_level": max(levels).name,
+            "average_risk": round(score.average_risk, 2),
+            "miles_by_level": {k.name: round(v, 1) for k, v in score.miles_by_level.items()},
+            "line": [
+                [round(lon, 5), round(lat, 5)]
+                for lat, lon in simplify(track.points, LINE_TOLERANCE_DEG)
+            ],
+            "checkpoints": checkpoints,
+        }
+
+
+@cache
+def http_client() -> httpx.Client:
+    return httpx.Client(timeout=25, headers={"User-Agent": "haulcast/1.0"})
+
+
+@cache
+def get_planner() -> Planner:
+    client = http_client()
+    key = settings.TOMTOM_API_KEY
+    router = TomTomRouter(client, key) if key else OsrmRouter(client)
+    return Planner(router, OpenMeteo(client))

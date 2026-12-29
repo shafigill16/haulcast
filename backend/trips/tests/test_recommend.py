@@ -1,0 +1,54 @@
+from trips.domain.recommend import RouteScore, rank, score_route
+from trips.domain.risk import RiskLevel
+
+L, M, H, S, N = RiskLevel
+
+
+def make(no_travel=0.0, severe=0.0, high=0.0, avg=0.0, seconds=0.0):
+    miles = {L: 0.0, M: 0.0, H: high, S: severe, N: no_travel}
+    return RouteScore(miles_by_level=miles, average_risk=avg, duration_s=seconds)
+
+
+def test_fewest_severe_miles_beats_everything_below_it():
+    assert rank([make(severe=20, seconds=1), make(severe=10, high=99, avg=3, seconds=9)])[0] == 1
+
+
+def test_high_miles_break_a_severe_tie():
+    assert rank([make(severe=5, high=30), make(severe=5, high=10, avg=2)])[0] == 1
+
+
+def test_average_risk_breaks_a_high_tie():
+    assert rank([make(avg=1.5, seconds=1), make(avg=0.5, seconds=9)])[0] == 1
+
+
+def test_travel_time_breaks_a_full_tie():
+    assert rank([make(seconds=200), make(seconds=100)]) == [1, 0]
+
+
+def test_any_no_travel_route_ranks_below_every_open_route():
+    assert rank([make(no_travel=1), make(severe=500, high=500, avg=3, seconds=9)]) == [1, 0]
+
+
+def test_fewest_no_travel_miles_wins_when_every_route_is_closed():
+    assert rank([make(no_travel=50), make(no_travel=10, severe=90)])[0] == 1
+
+
+def test_differences_under_a_mile_do_not_outweigh_travel_time():
+    assert rank([make(severe=10.0, seconds=900), make(severe=10.3, seconds=100)])[0] == 1
+
+
+def test_checkpoints_share_the_miles_between_them():
+    score = score_route([0, 50, 100], [L, S, L], duration_s=60)
+    assert score.miles_by_level == {L: 50, M: 0, H: 0, S: 50, N: 0}
+    assert score.average_risk == 1.5
+
+
+def test_miles_add_up_with_a_short_last_segment():
+    score = score_route([0, 50, 60], [H, L, S], duration_s=60)
+    assert sum(score.miles_by_level.values()) == 60
+    assert score.miles_by_level[S] == 5
+
+
+def test_route_open_only_without_no_travel_miles():
+    assert make(severe=1).is_open
+    assert not make(no_travel=0.1).is_open
