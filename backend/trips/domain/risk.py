@@ -45,12 +45,12 @@ class Conditions:
 
 
 @dataclass(frozen=True)
-class Assessment:
+class Risk:
     level: RiskLevel
     reasons: tuple[str, ...]
 
 
-def assess(conditions: Conditions, load_lb: float) -> Assessment:
+def assess(conditions: Conditions, load_lb: float) -> Risk:
     """The worst of wind (raised by load), rain and snow, and what caused it."""
     wind_level, wind_reason = _wind(conditions.wind_mph, load_lb)
     rain, snow = conditions.rain_in_hr, conditions.snow_in_hr
@@ -61,8 +61,8 @@ def assess(conditions: Conditions, load_lb: float) -> Assessment:
     )
     worst = max(level for level, _ in findings)
     if worst == RiskLevel.LOW:
-        return Assessment(worst, ())
-    return Assessment(worst, tuple(reason for level, reason in findings if level == worst))
+        return Risk(worst, ())
+    return Risk(worst, tuple(reason for level, reason in findings if level == worst))
 
 
 def _wind(mph: float, load_lb: float) -> tuple[RiskLevel, str]:

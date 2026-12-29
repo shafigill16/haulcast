@@ -1,4 +1,4 @@
-import type { Checkpoint, Level, Route } from './api'
+import type { Checkpoint, Route } from './api'
 
 const FORMAT: Intl.DateTimeFormatOptions = {
   weekday: 'short',
@@ -92,7 +92,7 @@ export interface Stretch {
   checkpoint: Checkpoint
 }
 
-/** The road each checkpoint stands for: halfway to its neighbours, as in the server's totals. */
+/** The road each checkpoint stands for: halfway to its neighbors, as in the server's totals. */
 export function strip(checkpoints: Checkpoint[]): Stretch[] {
   return checkpoints.map((checkpoint, i) => ({
     checkpoint,
@@ -104,35 +104,15 @@ export function strip(checkpoints: Checkpoint[]): Stretch[] {
   }))
 }
 
-/** One plain sentence on why the first route won, following the ranking rules in order. */
-export function whyRecommended(routes: Route[]): string {
-  const [best, next] = routes
-  const miles = (route: Route, level: Level) => Math.round(route.miles_by_level[level])
-  const closedMiles = (route: Route) => Math.max(1, miles(route, 'NO_TRAVEL'))
-  if (!best.is_open) {
-    return `Do not depart at this time. Even the best route has ${closedMiles(best)} No Travel miles. Try another departure time.`
-  }
-  if (!next) return 'This is the only route found.'
-  if (!next.is_open) {
-    return `The next best route has ${closedMiles(next)} No Travel miles, so it is ruled out.`
-  }
-
-  const extra = best.duration_s - Math.min(...routes.map((route) => route.duration_s))
-  const cost =
-    extra >= 60
-      ? ` It takes ${duration(extra)} longer than the fastest.`
-      : ' It is also the fastest.'
-  for (const [level, name] of [
-    ['SEVERE', 'Severe'],
-    ['HIGH', 'High'],
-  ] as const) {
-    const [mine, theirs] = [miles(best, level), miles(next, level)]
-    if (mine !== theirs) {
-      return `${mine || 'No'} ${name} miles, against ${theirs} on the next best route.${cost}`
-    }
-  }
-  if (best.average_risk !== next.average_risk) {
-    return `Lowest average risk: ${best.average_risk.toFixed(1)}, against ${next.average_risk.toFixed(1)} on the next best route.${cost}`
-  }
-  return `Weather risk is equal on the best two routes, and this one is ${duration(next.duration_s - best.duration_s)} faster.`
+/** For each route, the place on its line that is furthest from the others: room for a label. */
+export function labelPlaces(routes: Route[]): [number, number][] {
+  const candidates = routes.map((route) =>
+    Array.from({ length: 29 }, (_, i) => alongLine(route, 0.15 + i * 0.025)),
+  )
+  return candidates.map((places, own) => {
+    const others = candidates.filter((_, i) => i !== own).flat()
+    const room = ([lon, lat]: [number, number]) =>
+      Math.min(...others.map(([lon2, lat2]) => Math.hypot(lon - lon2, lat - lat2)))
+    return places.reduce((best, place) => (room(place) > room(best) ? place : best))
+  })
 }

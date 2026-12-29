@@ -9,7 +9,7 @@ interface Props {
   onHover: (checkpoint: Checkpoint | null) => void
 }
 
-/** The whole route as one bar, start to finish, coloured by the risk on arrival at each mile. */
+/** The whole route as one bar, start to finish, colored by the risk on arrival at each mile. */
 export default function RiskStrip({ checkpoints, onHover }: Props) {
   return (
     <Box

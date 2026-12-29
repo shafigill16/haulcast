@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 560" width="1120" height="560" role="img" aria-labelledby="title desc">
+  <title id="title">Haulcast architecture</title>
+  <desc id="desc">The browser runs a React app with a MapLibre map. It gets map tiles from OpenFreeMap and sends the trip to a Django API in one container. In the API, the planner uses provider clients to ask TomTom for truck routes and Open-Meteo for places and hourly weather, then applies the risk and ranking rules, which are plain Python with no network. Answers are cached in memory and nothing is stored.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#334155"/>
+    </marker>
+    <style>
+      text { font-family: Inter, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .col { font-size: 13px; font-weight: 600; fill: #64748b; }
+      .name { font-size: 15px; font-weight: 600; fill: #14232c; }
+      .note { font-size: 12.5px; fill: #475569; }
+      .label { font-size: 12px; font-weight: 500; fill: #334155; }
+      .step { font-size: 13px; font-weight: 700; fill: #ffffff; }
+      .edge { fill: none; stroke: #334155; stroke-width: 1.6; }
+      .dash { stroke-dasharray: 6 5; }
+      .card { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.5; }
+      .app { fill: #eef3f9; stroke: #1f4e8c; stroke-width: 1.5; }
+      .out { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.5; }
+    </style>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1119" height="559" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+
+  <text class="col" x="30" y="38">Browser</text>
+  <text class="col" x="420" y="38">One container behind Caddy</text>
+  <text class="col" x="900" y="38">Outside services</text>
+
+  <rect class="app" x="30" y="56" width="240" height="474" rx="9"/>
+  <text class="name" x="46" y="83">React app</text>
+  <text class="note" x="46" y="103">TypeScript, Material UI</text>
+  <rect class="card" x="46" y="122" width="208" height="92" rx="9"/>
+  <text class="name" x="62" y="149">Trip form</text>
+  <text class="note" x="62" y="169">Places, departure, load,</text>
+  <text class="note" x="62" y="186">checkpoint distance</text>
+  <rect class="card" x="46" y="230" width="208" height="92" rx="9"/>
+  <text class="name" x="62" y="257">Route cards</text>
+  <text class="note" x="62" y="277">Risk strip, summary and</text>
+  <text class="note" x="62" y="294">checkpoint table</text>
+  <rect class="card" x="46" y="338" width="208" height="174" rx="9"/>
+  <text class="name" x="62" y="365">MapLibre map</text>
+  <text class="note" x="62" y="385">Routes, checkpoints, times</text>
+  <text class="note" x="62" y="402">Heatmap, 0 to 48 hours</text>
+  <text class="note" x="62" y="419"></text>
+  <text class="note" x="62" y="436">The slider changes only what</text>
+  <text class="note" x="62" y="453">the graphics card draws: no</text>
+  <text class="note" x="62" y="470">request, no new tiles</text>
+  <rect class="app" x="420" y="56" width="300" height="474" rx="9"/>
+  <text class="name" x="436" y="83">Django REST Framework</text>
+  <text class="note" x="436" y="103">Also serves the built React app</text>
+  <rect class="card" x="436" y="122" width="268" height="74" rx="9"/>
+  <text class="name" x="452" y="149">API</text>
+  <text class="note" x="452" y="169">Checks input, limits requests per visitor</text>
+  <rect class="card" x="436" y="228" width="268" height="92" rx="9"/>
+  <text class="name" x="452" y="255">Planner</text>
+  <text class="note" x="452" y="275">Three routes, a checkpoint every</text>
+  <text class="note" x="452" y="292">10, 25 or 50 miles, one answer</text>
+  <rect class="card" x="436" y="352" width="124" height="160" rx="9"/>
+  <text class="name" x="452" y="379">Rules</text>
+  <text class="note" x="452" y="399">Risk levels</text>
+  <text class="note" x="452" y="416">Ranking</text>
+  <text class="note" x="452" y="433">Heatmap</text>
+  <text class="note" x="452" y="450">No network,</text>
+  <text class="note" x="452" y="467">no Django</text>
+  <rect class="card" x="580" y="352" width="124" height="160" rx="9"/>
+  <text class="name" x="596" y="379">Providers</text>
+  <text class="note" x="596" y="399">One client for</text>
+  <text class="note" x="596" y="416">each service</text>
+  <text class="note" x="596" y="433">Short memory</text>
+  <text class="note" x="596" y="450">cache: nothing</text>
+  <text class="note" x="596" y="467">is stored</text>
+  <rect class="out" x="900" y="76" width="190" height="92" rx="9"/>
+  <text class="name" x="916" y="103">OpenFreeMap</text>
+  <text class="note" x="916" y="123">Background map tiles</text>
+  <rect class="out" x="900" y="250" width="190" height="92" rx="9"/>
+  <text class="name" x="916" y="277">TomTom</text>
+  <text class="note" x="916" y="297">Truck routes that respect</text>
+  <text class="note" x="916" y="314">weight, height and length</text>
+  <rect class="out" x="900" y="400" width="190" height="112" rx="9"/>
+  <text class="name" x="916" y="427">Open-Meteo</text>
+  <text class="note" x="916" y="447">Place search, and hourly</text>
+  <text class="note" x="916" y="464">wind, rain and snow at each</text>
+  <text class="note" x="916" y="481">checkpoint</text>
+
+  <path class="edge" d="M 254 160 L 433 160" marker-end="url(#arrow)"/>
+  <text class="label" x="340" y="152" text-anchor="middle">Trip</text>
+  <path class="edge" d="M 436 274 L 257 274" marker-end="url(#arrow)"/>
+  <text class="label" x="345" y="254" text-anchor="middle">Routes, risk,</text>
+  <text class="label" x="345" y="269" text-anchor="middle">reason, heatmap</text>
+  <path class="edge" d="M 570 196 L 570 225" marker-end="url(#arrow)"/>
+  <path class="edge" d="M 498 320 L 498 349" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path class="edge" d="M 642 320 L 642 349" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path class="edge" d="M 704 400 L 800 400 L 800 296 L 897 296" marker-end="url(#arrow)"/>
+  <text class="label" x="808" y="350" text-anchor="start">Load and</text>
+  <text class="label" x="808" y="365" text-anchor="start">departure time</text>
+  <path class="edge" d="M 704 456 L 897 456" marker-end="url(#arrow)"/>
+  <text class="label" x="800" y="446" text-anchor="middle">Up to 420 places a trip</text>
+  <path class="edge dash" d="M 270 80 L 330 80 L 330 22 L 800 22 L 800 104 L 897 104" marker-end="url(#arrow)"/>
+</svg>

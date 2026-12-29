@@ -9,7 +9,7 @@ GRID_STEPS = (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.75, 1.0, 1.5, 2.0, 3.
 
 
 def snap(point: LatLon, step: float) -> LatLon:
-    """The centre of the grid cell that holds this point."""
+    """The center of the grid cell that holds this point."""
     return round(round(point[0] / step) * step, 4), round(round(point[1] / step) * step, 4)
 
 

@@ -10,13 +10,14 @@ import httpx
 from django.conf import settings
 from django.core.cache import caches
 
+from .alternatives import ROUTES_WANTED, three_routes
 from .domain.corridor import corridor_cells, simplify, snap_points
 from .domain.forecast import HOUR, HourlySeries
 from .domain.heat import refine
-from .domain.recommend import RouteScore, rank, score_route
+from .domain.recommend import RouteScore, explain, rank, score_route
 from .domain.risk import assess, severity
-from .domain.track import LatLon, RouteTrack
-from .providers.routing import ROUTES_WANTED, OsrmRouter, Router, TomTomRouter, three_routes
+from .domain.track import MILES_PER_DEGREE, LatLon, RouteTrack
+from .providers.routing import OsrmRouter, Router, TomTomRouter
 from .providers.weather import OpenMeteo
 
 # The free weather plan counts every place as a call and allows 600 a minute, 10,000 a day.
@@ -25,12 +26,15 @@ HEATMAP_PLACES = 120
 HEATMAP_HOURS = 48
 CORRIDOR_SAMPLE_MILES = 5
 ROUTE_CACHE_SECONDS = 15 * 60
+
+# About 1,000 feet: invisible at the closest zoom, and a tenth of the points.
 LINE_TOLERANCE_DEG = 0.003
-MILES_PER_DEGREE = 69
 
 
 @dataclass(frozen=True)
 class Trip:
+    """What the driver asked for. The departure is in the origin's time zone."""
+
     origin: LatLon
     destination: LatLon
     departure: datetime
@@ -39,6 +43,8 @@ class Trip:
 
 
 class Planner:
+    """Turns a trip into the full answer for the browser."""
+
     def __init__(self, router: Router, weather):
         self.router, self.weather = router, weather
 
@@ -66,6 +72,7 @@ class Planner:
             "routing": self.router.name,
             "timezone": str(trip.departure.tzinfo),
             "weather_grid_miles": round(step * MILES_PER_DEGREE),
+            "recommendation": explain([routes[i][0] for i in order]),
             "routes": [routes[i][1] | {"rank": n} for n, i in enumerate(order, start=1)],
             "heatmap": self._heatmap(heat_step, heat_cells, set(snapped), weather, start, trip),
         }
@@ -132,7 +139,7 @@ class Planner:
             "arrival": checkpoints[-1]["eta"],
             "is_open": score.is_open,
             "max_level": max(levels).name,
-            "average_risk": round(score.average_risk, 1),
+            "average_risk": score.rounded_risk,
             "miles_by_level": {k.name: round(v, 1) for k, v in score.miles_by_level.items()},
             "line": [
                 [round(lon, 5), round(lat, 5)]

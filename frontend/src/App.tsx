@@ -1,12 +1,12 @@
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
+import Link from '@mui/material/Link'
 import Typography from '@mui/material/Typography'
 import { useCallback, useState } from 'react'
 import { planTrip, type Checkpoint, type Plan, type TripRequest } from './api'
 import RouteCard from './RouteCard'
 import TripForm from './TripForm'
 import TripMap from './TripMap'
-import { whyRecommended } from './trip'
 
 export default function App() {
   const [plan, setPlan] = useState<Plan | null>(null)
@@ -69,7 +69,7 @@ export default function App() {
               <Typography
                 sx={{ px: 2.5, py: 2, borderTop: 1, borderColor: 'divider', fontWeight: 600 }}
               >
-                {whyRecommended(plan.routes)}
+                {plan.recommendation}
               </Typography>
               {plan.routes.map((route, index) => (
                 <RouteCard
@@ -90,7 +90,8 @@ export default function App() {
                   borderColor: 'divider',
                 }}
               >
-                Routes: {plan.routing}. Weather: Open-Meteo, one forecast about every{' '}
+                Routes: {plan.routing}. Weather:{' '}
+                <Link href="https://open-meteo.com/">Open-Meteo</Link>, one forecast about every{' '}
                 {plan.weather_grid_miles} miles.
               </Typography>
             </>

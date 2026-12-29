@@ -217,3 +217,9 @@ def test_a_short_answer_is_not_kept(plan):
     before = router.calls
     plan(planner)
     assert router.calls > before
+
+
+def test_the_plan_explains_its_recommendation(plan):
+    data = plan().json()
+    assert data["recommendation"].endswith("this one is 1 h 0 min faster.")
+    assert [route["duration_s"] for route in data["routes"][:2]] == [9 * HOUR, 10 * HOUR]

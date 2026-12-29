@@ -1,0 +1,50 @@
+.route-label,
+.checkpoint-popup {
+  display: flex;
+  flex-direction: column;
+  font:
+    500 13px/1.4 'Overpass Variable',
+    sans-serif;
+  color: #14232c;
+}
+
+.checkpoint-popup {
+  font-size: 14px;
+}
+
+.route-label strong,
+.checkpoint-popup strong {
+  font-weight: 750;
+}
+
+.route-label {
+  align-items: flex-start;
+  padding: 6px 10px;
+  border: 0;
+  border-left: 6px solid; /* the color of the worst risk on the route */
+  border-radius: 4px;
+  background: #ffffffeb;
+  box-shadow: 0 1px 4px #14232c4d;
+  cursor: pointer;
+}
+
+.route-label[aria-pressed='true'] {
+  z-index: 1;
+  box-shadow: 0 0 0 2px #1f4e8c;
+}
+
+.route-label:focus-visible {
+  outline: 3px solid #1f4e8c;
+  outline-offset: 3px;
+}
+
+/* On a phone the summary is right below the map, so the label only names the route. */
+@media (max-width: 899px) {
+  .route-label {
+    padding: 3px 7px;
+  }
+
+  .route-label span {
+    display: none;
+  }
+}

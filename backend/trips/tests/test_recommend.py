@@ -1,4 +1,4 @@
-from trips.domain.recommend import RouteScore, rank, score_route
+from trips.domain.recommend import RouteScore, explain, rank, score_route
 from trips.domain.risk import RiskLevel
 
 L, M, H, S, N = RiskLevel
@@ -56,3 +56,46 @@ def test_route_open_only_without_no_travel_miles():
 
 def test_a_tiny_risk_difference_does_not_cost_hours():
     assert rank([make(avg=0.18, seconds=55_800), make(avg=0.23, seconds=47_200)])[0] == 1
+
+
+def test_reason_names_the_first_rule_that_separates_the_best_two():
+    best, other = make(seconds=9000), make(severe=40, seconds=7200)
+    assert explain([best, other]) == (
+        "No Severe miles, against 40 on the next best route. "
+        "It takes 30 min longer than the fastest."
+    )
+
+
+def test_reason_says_when_the_best_is_also_the_fastest():
+    assert explain([make(high=5, seconds=60), make(high=9, seconds=120)]) == (
+        "5 High miles, against 9 on the next best route. It is also the fastest."
+    )
+
+
+def test_reason_for_average_risk():
+    assert explain([make(avg=0.2, seconds=60), make(avg=0.9, seconds=60)]) == (
+        "Lowest average risk: 0.2, against 0.9 on the next best route. It is also the fastest."
+    )
+
+
+def test_reason_for_travel_time():
+    assert explain([make(seconds=7200), make(seconds=11_000)]) == (
+        "Weather risk is equal on the best two routes, and this one is 1 h 3 min faster."
+    )
+
+
+def test_reason_when_the_next_route_is_closed():
+    assert explain([make(), make(no_travel=12)]) == (
+        "The next best route has 12 No Travel miles, so it is ruled out."
+    )
+
+
+def test_no_route_is_recommended_when_all_are_closed():
+    assert explain([make(no_travel=0.3), make(no_travel=12)]) == (
+        "Do not depart at this time. Even the best route has 1 No Travel mile. "
+        "Try another departure time."
+    )
+
+
+def test_reason_for_a_single_route():
+    assert explain([make()]) == "This is the only route found."

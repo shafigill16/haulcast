@@ -7,6 +7,7 @@ export interface Place {
   timezone: string
 }
 
+/** One stop for the weather, with the forecast for the hour the truck gets there. */
 export interface Checkpoint {
   mile: number
   lat: number
@@ -36,9 +37,11 @@ export interface Route {
 }
 
 export interface Heatmap {
+  /** Degrees between neighboring points. */
   step_deg: number
   /** Unix seconds, one per hour from departure. */
   hours: number[]
+  /** Severity runs from 0 (calm) to 4 (No Travel), one value per hour. */
   points: { lat: number; lon: number; severity: number[] }[]
 }
 
@@ -46,7 +49,11 @@ export interface Plan {
   routing: string
   /** The origin's time zone, in which departure and the forecast hours are read. */
   timezone: string
+  /** How far apart the forecasts behind the checkpoints are. */
   weather_grid_miles: number
+  /** Why the first route won, or that the driver should not depart. */
+  recommendation: string
+  /** Best first. */
   routes: Route[]
   heatmap: Heatmap
 }

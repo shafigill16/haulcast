@@ -55,6 +55,9 @@ export default function ForecastSlider({ hour, departure, timezone, onChange }: 
         sx={{ '& .MuiSlider-thumb, & .MuiSlider-track': { transition: 'none' } }}
       />
       <Stack direction="row" sx={{ flexWrap: 'wrap', columnGap: 2, pb: 0.5 }}>
+        <Typography variant="body2" sx={{ fontWeight: 650 }}>
+          Weather risk
+        </Typography>
         {LEVELS.map((level) => (
           <Typography
             key={level}

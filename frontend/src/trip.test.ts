@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { firstMessage } from './api'
-import { checkpoint, miles, route } from './test/fixtures'
+import { checkpoint, route } from './test/fixtures'
 import {
   duration,
+  labelPlaces,
   localTime,
   nextHour,
   positionAt,
@@ -10,7 +11,6 @@ import {
   shortTime,
   strip,
   timeIn,
-  whyRecommended,
 } from './trip'
 
 describe('localTime', () => {
@@ -48,7 +48,7 @@ describe('positionAt', () => {
 })
 
 describe('strip', () => {
-  it('gives each checkpoint the road halfway to its neighbours', () => {
+  it('gives each checkpoint the road halfway to its neighbors', () => {
     const points = [
       checkpoint({ mile: 0 }),
       checkpoint({ mile: 50, level: 'SEVERE' }),
@@ -62,33 +62,27 @@ describe('strip', () => {
   })
 })
 
-describe('whyRecommended', () => {
-  it('names the first rule that separates the best two routes', () => {
-    const best = route({ duration_s: 9000 })
-    const other = route({ rank: 2, miles_by_level: miles({ LOW: 60, SEVERE: 40 }) })
-    expect(whyRecommended([best, other])).toBe(
-      'No Severe miles, against 40 on the next best route. It takes 30 min longer than the fastest.',
-    )
+describe('labelPlaces', () => {
+  it('puts each label where its route is away from the others', () => {
+    const north = route({
+      line: [
+        [-100, 40],
+        [-99, 42],
+        [-98, 40],
+      ],
+    })
+    const south = route({
+      line: [
+        [-100, 40],
+        [-99, 38],
+        [-98, 40],
+      ],
+    })
+    const [a, b] = labelPlaces([north, south])
+    expect(a[1]).toBeCloseTo(42, 0)
+    expect(b[1]).toBeCloseTo(38, 0)
   })
-  it('falls through to travel time', () => {
-    expect(whyRecommended([route(), route({ rank: 2, duration_s: 9000 })])).toBe(
-      'Weather risk is equal on the best two routes, and this one is 30 min faster.',
-    )
-  })
-  it('says when the runner-up is closed', () => {
-    const closed = route({ rank: 2, is_open: false, miles_by_level: miles({ NO_TRAVEL: 12 }) })
-    expect(whyRecommended([route(), closed])).toBe(
-      'The next best route has 12 No Travel miles, so it is ruled out.',
-    )
-  })
-  it('never recommends leaving when every route is closed', () => {
-    const closed = route({ is_open: false, miles_by_level: miles({ NO_TRAVEL: 12 }) })
-    expect(whyRecommended([closed])).toBe(
-      'Do not depart at this time. Even the best route has 12 No Travel miles. Try another departure time.',
-    )
-  })
-  it('handles a single route', () =>
-    expect(whyRecommended([route()])).toBe('This is the only route found.'))
+  it('works for a single route', () => expect(labelPlaces([route()])).toHaveLength(1))
 })
 
 describe('firstMessage', () => {

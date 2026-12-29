@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from math import asin, cos, radians, sin, sqrt
 
 EARTH_RADIUS_MILES = 3958.8
+MILES_PER_DEGREE = 69  # of latitude, near enough for grids
 
 # An interval this close to the end would only repeat the last checkpoint.
 MIN_LAST_SEGMENT_MILES = 0.5

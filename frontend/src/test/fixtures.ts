@@ -43,6 +43,7 @@ export const plan: Plan = {
   routing: 'TomTom (truck profile)',
   timezone: 'America/Chicago',
   weather_grid_miles: 3,
+  recommendation: 'It has no Severe miles.',
   routes: [
     route(),
     route({

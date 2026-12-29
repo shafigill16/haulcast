@@ -25,7 +25,7 @@ export default memo(function TripForm({ busy, onSubmit }: Props) {
   const [chosen, setChosen] = useState<string | null>(null)
   const departure = chosen ?? nextHour(origin?.timezone)
   const [load, setLoad] = useState('35000')
-  const [interval, setInterval] = useState<TripRequest['interval_miles']>(25)
+  const [spacing, setSpacing] = useState<TripRequest['interval_miles']>(25)
   const [errors, setErrors] = useState<Errors>({})
 
   function submit(event: FormEvent) {
@@ -40,7 +40,7 @@ export default memo(function TripForm({ busy, onSubmit }: Props) {
     }
     setErrors(found)
     if (origin && destination && Object.keys(found).length === 0) {
-      onSubmit({ origin, destination, departure, load_lb: pounds, interval_miles: interval })
+      onSubmit({ origin, destination, departure, load_lb: pounds, interval_miles: spacing })
     }
   }
 
@@ -84,9 +84,9 @@ export default memo(function TripForm({ busy, onSubmit }: Props) {
           exclusive
           size="small"
           color="primary"
-          value={interval}
+          value={spacing}
           aria-labelledby="interval-label"
-          onChange={(_, value) => value && setInterval(value)}
+          onChange={(_, value) => value && setSpacing(value)}
         >
           {([10, 25, 50] as const).map((miles) => (
             <ToggleButton

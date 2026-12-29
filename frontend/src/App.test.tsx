@@ -51,6 +51,7 @@ it('sends the trip and shows the recommended route first', async () => {
   const routes = await screen.findAllByRole('article')
   expect(routes).toHaveLength(2)
   expect(within(routes[0]).getByText('Recommended')).toBeInTheDocument()
+  expect(screen.getByText('It has no Severe miles.')).toBeInTheDocument()
   expect(sent).toMatchObject({
     origin: places[0],
     destination: chicago[0],
