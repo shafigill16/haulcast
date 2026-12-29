@@ -161,9 +161,11 @@ def three_routes(
 
         def through(via: LatLon) -> list[RouteTrack]:
             try:
-                return router.routes([origin, via, destination], departure, load_lb)
+                found = router.routes([origin, via, destination], departure, load_lb)
             except (NoRoute, ProviderError):
                 return []
+            # A via point off the main road can send the route up a dead end and back.
+            return [route.without_backtracking() for route in found]
 
         with ThreadPoolExecutor(4) as pool:
             found = [r for batch in pool.map(through, _via_points(routes[0])) for r in batch]

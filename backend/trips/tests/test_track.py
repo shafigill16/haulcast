@@ -39,3 +39,41 @@ def test_position_at_a_time():
     track = RouteTrack(points=EAST, miles=[0, 60, 120], seconds=[0, 3600, 10800])
     assert track.at_seconds(7200).mile == pytest.approx(90)
     assert track.at_seconds(99999).mile == 120
+
+
+def path(points):
+    miles = [0.0]
+    for a, b in zip(points, points[1:], strict=False):
+        miles.append(miles[-1] + haversine_miles(a, b))
+    return RouteTrack(points, miles, [m * 60 for m in miles])
+
+
+def east(start, end, lat=40.0):
+    step = 0.01 if end > start else -0.01
+    return [(lat, round(start + i * step, 4)) for i in range(round((end - start) / step) + 1)]
+
+
+def north(start, end, lon):
+    step = 0.01 if end > start else -0.01
+    return [(round(start + i * step, 4), lon) for i in range(round((end - start) / step) + 1)]
+
+
+def test_a_dead_end_and_back_is_cut_out():
+    main = east(-100, -98)
+    middle = main.index((40.0, -99.0))
+    spur = north(40.01, 40.5, -99.0) + north(40.49, 40.01, -99.0)
+    track = path([*main[: middle + 1], *spur, *main[middle:]]).without_backtracking()
+    assert track.length_miles == pytest.approx(path(main).length_miles, rel=0.01)
+    assert track.duration_s == pytest.approx(track.length_miles * 60)
+    assert max(lat for lat, _ in track.points) < 40.05
+
+
+def test_a_route_that_never_turns_back_is_unchanged():
+    track = path([*east(-100, -99), *north(40.01, 41, -99.0)])
+    assert track.without_backtracking() == track
+
+
+def test_a_small_interchange_loop_is_kept():
+    loop = [(40.0, -99.0), (40.004, -99.0), (40.004, -99.004), (40.0, -99.0)]
+    track = path([(40.0, -99.5), *loop, (40.0, -98.5)])
+    assert track.without_backtracking() == track

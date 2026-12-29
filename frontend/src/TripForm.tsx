@@ -1,0 +1,107 @@
+import Box from '@mui/material/Box'
+import Button from '@mui/material/Button'
+import InputAdornment from '@mui/material/InputAdornment'
+import Stack from '@mui/material/Stack'
+import TextField from '@mui/material/TextField'
+import ToggleButton from '@mui/material/ToggleButton'
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
+import Typography from '@mui/material/Typography'
+import { useState, type FormEvent } from 'react'
+import type { Place, TripRequest } from './api'
+import PlaceField from './PlaceField'
+
+interface Props {
+  busy: boolean
+  onSubmit: (trip: TripRequest) => void
+}
+
+type Errors = Partial<Record<'origin' | 'destination' | 'departure' | 'load', string>>
+
+export default function TripForm({ busy, onSubmit }: Props) {
+  const [origin, setOrigin] = useState<Place | null>(null)
+  const [destination, setDestination] = useState<Place | null>(null)
+  const [departure, setDeparture] = useState(nextHour)
+  const [load, setLoad] = useState('35000')
+  const [interval, setInterval] = useState<TripRequest['interval_miles']>(25)
+  const [errors, setErrors] = useState<Errors>({})
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    const pounds = Number(load)
+    const found: Errors = {}
+    if (!origin) found.origin = 'Choose a starting place from the list.'
+    if (!destination) found.destination = 'Choose a destination from the list.'
+    if (!departure) found.departure = 'Choose a date and time.'
+    if (load === '' || !Number.isInteger(pounds) || pounds < 0 || pounds > 100_000) {
+      found.load = 'Enter 0 to 100,000 lb.'
+    }
+    setErrors(found)
+    if (origin && destination && Object.keys(found).length === 0) {
+      onSubmit({ origin, destination, departure, load_lb: pounds, interval_miles: interval })
+    }
+  }
+
+  return (
+    <Stack component="form" noValidate onSubmit={submit} spacing={1.75}>
+      <PlaceField label="From" value={origin} error={errors.origin} onChange={setOrigin} />
+      <PlaceField
+        label="To"
+        value={destination}
+        error={errors.destination}
+        onChange={setDestination}
+      />
+      <Box sx={{ display: 'grid', gridTemplateColumns: '3fr 2fr', gap: 1.5 }}>
+        <TextField
+          label="Departure"
+          type="datetime-local"
+          value={departure}
+          onChange={(event) => setDeparture(event.target.value)}
+          error={Boolean(errors.departure)}
+          helperText={errors.departure ?? 'Local time at the start'}
+          slotProps={{ inputLabel: { shrink: true } }}
+        />
+        <TextField
+          label="Load weight"
+          type="number"
+          value={load}
+          onChange={(event) => setLoad(event.target.value)}
+          error={Boolean(errors.load)}
+          helperText={errors.load}
+          slotProps={{
+            input: { endAdornment: <InputAdornment position="end">lb</InputAdornment> },
+            htmlInput: { min: 0, max: 100_000, step: 500 },
+          }}
+        />
+      </Box>
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+        <Typography id="interval-label" variant="body2">
+          Check the weather every
+        </Typography>
+        <ToggleButtonGroup
+          exclusive
+          size="small"
+          color="primary"
+          value={interval}
+          aria-labelledby="interval-label"
+          onChange={(_, value) => value && setInterval(value)}
+        >
+          {([10, 25, 50] as const).map((miles) => (
+            <ToggleButton key={miles} value={miles} sx={{ px: 1.75, py: 0.5 }}>
+              {miles} mi
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      </Stack>
+      <Button type="submit" variant="contained" size="large" loading={busy}>
+        Compare routes
+      </Button>
+    </Stack>
+  )
+}
+
+function nextHour(): string {
+  const now = new Date()
+  now.setHours(now.getHours() + 1, 0, 0, 0)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:00`
+}

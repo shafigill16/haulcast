@@ -135,5 +135,28 @@ def test_provider_failures_have_their_own_status(plan, error, status):
 
 def test_heatmap_agrees_with_all_low_risk(plan):
     heat = plan(load_lb=0).json()["heatmap"]
-    calm = [p for p in heat["points"] if p["lat"] > 41]
+    calm = [p for p in heat["points"] if p["lat"] > 42]
     assert calm and all(max(p["severity"]) < 1 for p in calm)
+
+
+def test_heatmap_shows_a_storm_that_only_a_checkpoint_sees(plan):
+    class NarrowStorm(StormInTheSouth):
+        """Calm at every heatmap grid point; a storm at the one checkpoint between them."""
+
+        def series(self, cells, start, end):
+            found = super().series(cells, start, end)
+            hours = len(next(iter(found.values())).wind)
+            for lat, lon in cells:
+                stormy = 70 if (lat, lon) == storm else 5
+                found[lat, lon] = HourlySeries(
+                    start - start % HOUR,
+                    *([stormy] * hours, [0] * hours, [0] * hours, [0] * hours),
+                    "America/Chicago",
+                )
+            return found
+
+    storm = (40.0, -99.05)
+    data = plan(Planner(Router(), NarrowStorm())).json()
+    south = next(r for r in data["routes"] if r["checkpoints"][0]["lat"] == 40)
+    assert south["checkpoints"][1]["level"] == "NO_TRAVEL"
+    assert max(max(p["severity"]) for p in data["heatmap"]["points"]) == 4

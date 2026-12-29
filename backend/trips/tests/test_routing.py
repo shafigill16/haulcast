@@ -117,3 +117,22 @@ def test_missing_alternatives_come_from_via_points():
 def test_absurdly_long_detours_are_not_offered():
     router = FakeRouter([track(40)], 5000)
     assert len(three_routes(router, A, B, DEPART, 0)) == 1
+
+
+def test_a_detour_that_only_backtracks_is_not_a_new_route():
+    main = track(40)
+
+    class DeadEnd:
+        name = "dead end"
+
+        def routes(self, stops, departure, load_lb):
+            if len(stops) == 2:
+                return [main]
+            out = [(40 + i * 0.01, -95.0) for i in range(1, 60)]
+            points = [*main.points[:11], *out, *reversed(out), *main.points[10:]]
+            extra = len(points) - len(main.points)
+            miles = [*main.miles[:11], *(260 + 0.7 * i for i in range(1, extra + 1))]
+            miles += [m + 0.7 * extra for m in main.miles[11:]]
+            return [RouteTrack(points, miles, [float(m) for m in miles])]
+
+    assert len(three_routes(DeadEnd(), A, B, DEPART, 0)) == 1

@@ -10,6 +10,7 @@ from django.conf import settings
 
 from .domain.corridor import corridor_cells, simplify, snap_points
 from .domain.forecast import HOUR, HourlySeries
+from .domain.heat import refine
 from .domain.recommend import RouteScore, rank, score_route
 from .domain.risk import assess, severity
 from .domain.track import LatLon, RouteTrack
@@ -64,21 +65,24 @@ class Planner:
             "routing": self.router.name,
             "weather_grid_miles": round(step * MILES_PER_DEGREE),
             "routes": [routes[i][1] | {"rank": n} for n, i in enumerate(order, start=1)],
-            "heatmap": {
-                "step_deg": heat_step,
-                "hours": [start + h * HOUR for h in range(HEATMAP_HOURS + 1)],
-                "points": [
-                    {
-                        "lat": cell[0],
-                        "lon": cell[1],
-                        "severity": [
-                            round(severity(weather[cell].at(start + h * HOUR), trip.load_lb), 2)
-                            for h in range(HEATMAP_HOURS + 1)
-                        ],
-                    }
-                    for cell in heat_cells
-                ],
-            },
+            "heatmap": self._heatmap(heat_step, heat_cells, set(snapped), weather, start, trip),
+        }
+
+    @staticmethod
+    def _heatmap(step, cells, checkpoint_places, weather, start: int, trip: Trip) -> dict:
+        hours = [start + h * HOUR for h in range(HEATMAP_HOURS + 1)]
+
+        def by_hour(places) -> dict[LatLon, list[float]]:
+            return {p: [severity(weather[p].at(t), trip.load_lb) for t in hours] for p in places}
+
+        fine_step, points = refine(step, by_hour(cells), by_hour(checkpoint_places))
+        return {
+            "step_deg": fine_step,
+            "hours": hours,
+            "points": [
+                {"lat": lat, "lon": lon, "severity": [round(value, 2) for value in values]}
+                for (lat, lon), values in points.items()
+            ],
         }
 
     def _route(

@@ -1,0 +1,291 @@
+import {
+  LngLatBounds,
+  Map as MapLibre,
+  Marker,
+  NavigationControl,
+  Popup,
+  setWorkerUrl,
+  type ExpressionSpecification,
+  type GeoJSONSource,
+} from 'maplibre-gl'
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
+import type { Feature, FeatureCollection } from 'geojson'
+import { useEffect, useRef, useState } from 'react'
+import type { Checkpoint, Plan } from './api'
+import { LEVELS, RISK } from './risk'
+import { localTime, positionAt, severityAt } from './trip'
+
+setWorkerUrl(workerUrl)
+
+const STYLE = 'https://tiles.openfreemap.org/styles/positron'
+const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] }
+const HEAT_MAX_ZOOM = 10
+
+const levelColor = [
+  'match',
+  ['get', 'level'],
+  ...LEVELS.flatMap((level) => [level, RISK[level].color]),
+  RISK.LOW.color,
+] as unknown as ExpressionSpecification
+
+interface Props {
+  plan: Plan | null
+  selected: number
+  hour: number
+  hovered: Checkpoint | null
+  onSelect: (index: number) => void
+}
+
+export default function MapView({ plan, selected, hour, hovered, onSelect }: Props) {
+  const container = useRef<HTMLDivElement>(null)
+  const [map, setMap] = useState<MapLibre | null>(null)
+  const select = useRef(onSelect)
+  useEffect(() => {
+    select.current = onSelect
+  })
+
+  useEffect(() => {
+    const created = new MapLibre({
+      container: container.current!,
+      style: STYLE,
+      center: [-97, 39.5],
+      zoom: 3.6,
+      dragRotate: false,
+      pitchWithRotate: false,
+    })
+    created.touchZoomRotate.disableRotation()
+    created.addControl(new NavigationControl({ showCompass: false }), 'top-right')
+    created.on('load', () => {
+      addLayers(created)
+      created.on('click', 'route-hit', (event) =>
+        select.current(event.features![0].properties.index),
+      )
+      created.on('click', 'checkpoints', (event) => showPopup(created, event.features![0]))
+      for (const layer of ['route-hit', 'checkpoints']) {
+        created.on('mouseenter', layer, () => (created.getCanvas().style.cursor = 'pointer'))
+        created.on('mouseleave', layer, () => (created.getCanvas().style.cursor = ''))
+      }
+      setMap(created)
+    })
+    return () => {
+      setMap(null)
+      created.remove()
+    }
+  }, [])
+
+  // A new plan: new lines and a new heatmap grid, then fit everything in view.
+  useEffect(() => {
+    if (!map || !plan) return
+    source(map, 'routes').setData({
+      type: 'FeatureCollection',
+      features: plan.routes.map((route, index) => ({
+        type: 'Feature',
+        id: index,
+        properties: { index },
+        geometry: { type: 'LineString', coordinates: route.line },
+      })),
+    })
+    source(map, 'heat').setData({
+      type: 'FeatureCollection',
+      features: plan.heatmap.points.map((point, id) => ({
+        type: 'Feature',
+        id,
+        properties: {},
+        geometry: { type: 'Point', coordinates: [point.lon, point.lat] },
+      })),
+    })
+    map.setPaintProperty('heat', 'heatmap-radius', heatRadius(plan.heatmap.step_deg))
+    const bounds = new LngLatBounds()
+    plan.routes.forEach((route) => route.line.forEach((point) => bounds.extend(point)))
+    map.fitBounds(bounds, { padding: { top: 50, left: 50, right: 60, bottom: 170 }, duration: 900 })
+  }, [map, plan])
+
+  // Moving the slider only changes feature state, which the GPU reads directly: no tile is rebuilt.
+  useEffect(() => {
+    if (!map || !plan) return
+    plan.heatmap.points.forEach((point, id) =>
+      map.setFeatureState({ source: 'heat', id }, { risk: severityAt(point.severity, hour) / 4 }),
+    )
+  }, [map, plan, hour])
+
+  useEffect(() => {
+    if (!map || !plan) return
+    plan.routes.forEach((_, id) =>
+      map.setFeatureState({ source: 'routes', id }, { selected: id === selected }),
+    )
+    source(map, 'checkpoints').setData({
+      type: 'FeatureCollection',
+      features: plan.routes[selected].checkpoints.map((point) => ({
+        type: 'Feature',
+        properties: { level: point.level, checkpoint: JSON.stringify(point) },
+        geometry: { type: 'Point', coordinates: [point.lon, point.lat] },
+      })),
+    })
+  }, [map, plan, selected])
+
+  useMarker(
+    map,
+    'truck',
+    plan && positionAt(plan.routes[selected], plan.heatmap.hours[0] + hour * 3600),
+  )
+  useMarker(map, 'hover', hovered && [hovered.lon, hovered.lat])
+
+  return (
+    <div
+      ref={container}
+      style={{ position: 'absolute', inset: 0 }}
+      aria-label="Map of the routes"
+      role="region"
+    />
+  )
+}
+
+function useMarker(map: MapLibre | null, kind: 'truck' | 'hover', at: [number, number] | null) {
+  const [lon, lat] = at ?? [null, null]
+  const marker = useRef<Marker | null>(null)
+  useEffect(() => {
+    if (!map || lon === null || lat === null) {
+      marker.current?.remove()
+      marker.current = null
+      return
+    }
+    if (!marker.current) {
+      const element = document.createElement('div')
+      element.style.cssText =
+        kind === 'truck'
+          ? 'width:22px;height:22px;border-radius:50%;background:#1f4e8c;border:4px solid #fff;box-shadow:0 0 0 2px #1f4e8c;pointer-events:none'
+          : 'width:26px;height:26px;border-radius:50%;border:4px solid #14232c;pointer-events:none'
+      if (kind === 'truck') element.title = 'Truck position'
+      marker.current = new Marker({ element }).setLngLat([lon, lat]).addTo(map)
+    }
+    marker.current.setLngLat([lon, lat])
+  }, [map, kind, lon, lat])
+  useEffect(
+    () => () => {
+      marker.current?.remove()
+      marker.current = null
+    },
+    [map],
+  )
+}
+
+function source(map: MapLibre, id: string): GeoJSONSource {
+  return map.getSource(id) as GeoJSONSource
+}
+
+/**
+ * Pixels per grid step, doubling with every zoom. The kernel and `heatmap-intensity` are matched to
+ * this spacing, so the density on the map equals the risk itself and the colours mean the levels.
+ */
+function heatRadius(step: number): ExpressionSpecification {
+  const pixels = (zoom: number) => ((step * 512) / 360) * 2 ** zoom * 1.82
+  return [
+    'interpolate',
+    ['exponential', 2],
+    ['zoom'],
+    0,
+    pixels(0),
+    HEAT_MAX_ZOOM,
+    pixels(HEAT_MAX_ZOOM),
+  ]
+}
+
+function addLayers(map: MapLibre) {
+  for (const id of ['heat', 'routes', 'checkpoints'])
+    map.addSource(id, { type: 'geojson', data: EMPTY })
+  const labels = map.getStyle().layers.find((layer) => layer.type === 'symbol')?.id
+  map.addLayer(
+    {
+      id: 'heat',
+      type: 'heatmap',
+      source: 'heat',
+      paint: {
+        'heatmap-weight': ['coalesce', ['feature-state', 'risk'], 0],
+        'heatmap-intensity': 1.4,
+        'heatmap-opacity': 0.75,
+        'heatmap-color': [
+          'interpolate',
+          ['linear'],
+          ['heatmap-density'],
+          0,
+          'rgba(95,158,130,0)',
+          0.06,
+          'rgba(95,158,130,0.35)',
+          0.22,
+          RISK.LOW.color,
+          0.3,
+          RISK.MODERATE.color,
+          0.45,
+          RISK.MODERATE.color,
+          0.55,
+          RISK.HIGH.color,
+          0.7,
+          RISK.HIGH.color,
+          0.8,
+          RISK.SEVERE.color,
+          0.93,
+          RISK.SEVERE.color,
+          1,
+          RISK.NO_TRAVEL.color,
+        ],
+      },
+    },
+    labels,
+  )
+  const chosen = ['boolean', ['feature-state', 'selected'], false] as ExpressionSpecification
+  const line = {
+    type: 'line',
+    source: 'routes',
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+  } as const
+  map.addLayer({
+    ...line,
+    id: 'route-case',
+    paint: { 'line-color': '#fff', 'line-width': ['case', chosen, 9, 6] },
+  })
+  map.addLayer({
+    ...line,
+    id: 'route-line',
+    paint: {
+      'line-color': ['case', chosen, '#1f4e8c', '#7d919d'],
+      'line-width': ['case', chosen, 5, 3],
+    },
+  })
+  map.addLayer({
+    ...line,
+    id: 'route-hit',
+    paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 22 },
+  })
+  map.addLayer({
+    id: 'checkpoints',
+    type: 'circle',
+    source: 'checkpoints',
+    paint: {
+      'circle-color': levelColor,
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3, 6, 6, 9, 8],
+      'circle-stroke-color': '#fff',
+      'circle-stroke-width': 1.5,
+    },
+  })
+}
+
+function showPopup(map: MapLibre, feature: Feature) {
+  const point: Checkpoint = JSON.parse(feature.properties!.checkpoint)
+  const lines = [
+    `Mile ${Math.round(point.mile)}: ${RISK[point.level].label} risk`,
+    localTime(point.eta),
+    `Wind ${Math.round(point.wind_mph)} mph${point.gust_mph === null ? '' : `, gusts ${Math.round(point.gust_mph)}`}`,
+    `Rain ${point.rain_in_hr.toFixed(2)} in/hr`,
+    `Snow ${point.snow_in_hr.toFixed(1)} in/hr`,
+    ...(point.reasons.length ? [`Cause: ${point.reasons.join(', ')}`] : []),
+  ]
+  const body = document.createElement('div')
+  body.style.cssText = 'font:500 14px/1.5 "Overpass Variable",sans-serif;color:#14232c'
+  lines.forEach((text, i) => {
+    const row = document.createElement('div')
+    row.textContent = text
+    if (i === 0) row.style.fontWeight = '750'
+    body.append(row)
+  })
+  new Popup({ offset: 10 }).setLngLat([point.lon, point.lat]).setDOMContent(body).addTo(map)
+}

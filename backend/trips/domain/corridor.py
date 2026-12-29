@@ -8,14 +8,15 @@ from .track import LatLon
 GRID_STEPS = (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0)
 
 
-def _cell(point: LatLon, step: float) -> LatLon:
+def snap(point: LatLon, step: float) -> LatLon:
+    """The centre of the grid cell that holds this point."""
     return round(round(point[0] / step) * step, 4), round(round(point[1] / step) * step, 4)
 
 
 def snap_points(points: Sequence[LatLon], budget: int) -> tuple[float, list[LatLon]]:
     """Every point moved to the finest grid that needs at most `budget` different places."""
     for step in GRID_STEPS:
-        cells = [_cell(point, step) for point in points]
+        cells = [snap(point, step) for point in points]
         if len(set(cells)) <= budget:
             break
     return step, cells
@@ -26,9 +27,9 @@ def corridor_cells(lines: Sequence[Sequence[LatLon]], budget: int) -> tuple[floa
     for step in GRID_STEPS:
         cells = set()
         for line in lines:
-            for lat, lon in {_cell(point, step) for point in line}:
+            for lat, lon in {snap(point, step) for point in line}:
                 cells |= {
-                    _cell((lat + i * step, lon + j * step), step)
+                    snap((lat + i * step, lon + j * step), step)
                     for i in (-1, 0, 1)
                     for j in (-1, 0, 1)
                 }
