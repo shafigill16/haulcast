@@ -19,6 +19,9 @@ KG_PER_LB = 0.45359237
 # A typical empty tractor and 53 ft trailer; the driver only enters the load.
 EMPTY_TRUCK_LB = 35_000
 
+# Most fleets limit their trucks to about 65 mph, whatever the road allows.
+TRUCK_MAX_KMH = 105
+
 ROUTES_WANTED = 3
 MAX_DETOUR_FACTOR = 1.6
 SAME_ROUTE_SHARE = 0.85
@@ -94,6 +97,7 @@ class TomTomRouter:
             "travelMode": "truck",
             "vehicleCommercial": "true",
             "vehicleWeight": round((load_lb + EMPTY_TRUCK_LB) * KG_PER_LB),
+            "vehicleMaxSpeed": TRUCK_MAX_KMH,
             "vehicleLength": 21.3,
             "vehicleWidth": 2.6,
             "vehicleHeight": 4.11,

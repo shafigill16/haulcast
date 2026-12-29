@@ -99,6 +99,11 @@ export default function TripForm({ busy, onSubmit }: Props) {
       <Button type="submit" variant="contained" size="large" loading={busy}>
         Compare routes
       </Button>
+      {busy && (
+        <Typography variant="body2" role="status" sx={{ color: 'text.secondary' }}>
+          Finding routes and checking the weather. Cross-country trips can take 20 seconds.
+        </Typography>
+      )}
     </Stack>
   )
 }

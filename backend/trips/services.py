@@ -3,10 +3,12 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import cache
+from hashlib import sha256
 from zoneinfo import ZoneInfo
 
 import httpx
 from django.conf import settings
+from django.core.cache import caches
 
 from .domain.corridor import corridor_cells, simplify, snap_points
 from .domain.forecast import HOUR, HourlySeries
@@ -22,6 +24,7 @@ CHECKPOINT_PLACES = 300
 HEATMAP_PLACES = 120
 HEATMAP_HOURS = 48
 CORRIDOR_SAMPLE_MILES = 5
+ROUTE_CACHE_SECONDS = 15 * 60
 LINE_TOLERANCE_DEG = 0.003
 MILES_PER_DEGREE = 69
 
@@ -40,9 +43,7 @@ class Planner:
         self.router, self.weather = router, weather
 
     def plan(self, trip: Trip) -> dict:
-        tracks = three_routes(
-            self.router, trip.origin, trip.destination, trip.departure, trip.load_lb
-        )
+        tracks = self._tracks(trip)
         start = int(trip.departure.timestamp())
         end = start + max(HEATMAP_HOURS * HOUR, *(int(t.duration_s) for t in tracks))
 
@@ -67,6 +68,16 @@ class Planner:
             "routes": [routes[i][1] | {"rank": n} for n, i in enumerate(order, start=1)],
             "heatmap": self._heatmap(heat_step, heat_cells, set(snapped), weather, start, trip),
         }
+
+    def _tracks(self, trip: Trip) -> list[RouteTrack]:
+        """Long routes take many seconds to find, so a changed interval must not repeat that."""
+        search = (trip.origin, trip.destination, trip.departure, trip.load_lb)
+        key = "routes:" + sha256(repr((self.router.name, *search)).encode()).hexdigest()
+        tracks = caches["routes"].get(key)
+        if tracks is None:
+            tracks = three_routes(self.router, *search)
+            caches["routes"].set(key, tracks, ROUTE_CACHE_SECONDS)
+        return tracks
 
     @staticmethod
     def _heatmap(step, cells, checkpoint_places, weather, start: int, trip: Trip) -> dict:
@@ -128,7 +139,7 @@ class Planner:
 
 @cache
 def http_client() -> httpx.Client:
-    return httpx.Client(timeout=25, headers={"User-Agent": "haulcast/1.0"})
+    return httpx.Client(timeout=40, headers={"User-Agent": "haulcast/1.0"})
 
 
 @cache

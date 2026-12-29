@@ -73,6 +73,7 @@ def test_tomtom_sends_a_loaded_truck_and_fills_progress_gaps():
     [route] = TomTomRouter(client(handler), "k").routes([A, B], DEPART, 40_000)
     assert seen["travelMode"] == "truck"
     assert int(seen["vehicleWeight"]) == 34019  # 40,000 lb load + 35,000 lb empty truck
+    assert seen["vehicleMaxSpeed"] == "105"  # km/h, 65 mph
     assert seen["departAt"] == "2027-01-02T12:00:00Z"
     assert route.miles == pytest.approx([0, 1, 2])
     assert route.seconds == pytest.approx([0, 50, 100])

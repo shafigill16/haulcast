@@ -160,3 +160,28 @@ def test_heatmap_shows_a_storm_that_only_a_checkpoint_sees(plan):
     south = next(r for r in data["routes"] if r["checkpoints"][0]["lat"] == 40)
     assert south["checkpoints"][1]["level"] == "NO_TRAVEL"
     assert max(max(p["severity"]) for p in data["heatmap"]["points"]) == 4
+
+
+class CountingRouter(Router):
+    def __init__(self):
+        self.calls = 0
+
+    def routes(self, *args):
+        self.calls += 1
+        return super().routes(*args)
+
+
+def test_a_new_interval_reuses_the_routes(plan):
+    router = CountingRouter()
+    planner = Planner(router, StormInTheSouth())
+    plan(planner, interval_miles=50)
+    assert plan(planner, interval_miles=10).status_code == 200
+    assert router.calls == 1
+
+
+def test_a_new_load_asks_for_new_routes(plan):
+    router = CountingRouter()
+    planner = Planner(router, StormInTheSouth())
+    plan(planner, load_lb=20_000)
+    plan(planner, load_lb=45_000)
+    assert router.calls == 2
