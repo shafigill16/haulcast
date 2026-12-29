@@ -1,0 +1,31 @@
+# Haulcast on a server that already runs Caddy in Docker. Caddy reaches it by name on the shared network;
+# no port is open to the outside. See README.md, "Deploy".
+name: haulcast
+
+services:
+  haulcast:
+    image: haulcast:latest
+    restart: unless-stopped
+    mem_limit: 320m
+    env_file: .env
+    environment:
+      ALLOWED_HOSTS: ${SITE_HOST:?set in .env},127.0.0.1
+      DEBUG: "0"
+      NUM_PROXIES: "1"
+    networks: [proxy]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?set in .env}

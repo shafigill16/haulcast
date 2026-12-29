@@ -1,17 +1,32 @@
 import type { Checkpoint, Level, Route } from './api'
 
-const clock = new Intl.DateTimeFormat('en-US', {
+const FORMAT: Intl.DateTimeFormatOptions = {
   weekday: 'short',
   month: 'short',
   day: 'numeric',
   hour: 'numeric',
   minute: '2-digit',
-  timeZone: 'UTC',
-})
+}
+
+/** A moment (unix seconds) on the clock of a time zone. */
+export function timeIn(timeZone: string, when: number): string {
+  const text = new Intl.DateTimeFormat('en-US', { ...FORMAT, timeZone }).format(when * 1000)
+  return text.replaceAll('\u202f', ' ')
+}
 
 /** The wall clock at the place. The offset is dropped so the browser's own zone never shifts it. */
 export function localTime(iso: string): string {
-  return clock.format(new Date(`${iso.slice(0, 16)}Z`)).replaceAll('\u202f', ' ')
+  return timeIn('UTC', Date.parse(`${iso.slice(0, 16)}Z`) / 1000)
+}
+
+/** The next full hour on that zone's clock (the browser's own if none), as a form value. */
+export function nextHour(timeZone?: string, now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('sv-SE', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+    timeZone,
+  }).format(now.getTime() + 3_600_000)
+  return `${parts.slice(0, 10)}T${parts.slice(11, 13)}:00`
 }
 
 /** Weekday and time only, for tables. */
@@ -34,14 +49,41 @@ export function severityAt(severity: number[], hour: number): number {
 export function positionAt(route: Route, when: number): [number, number] {
   const points = route.checkpoints
   const next = points.findIndex((point) => Date.parse(point.eta) / 1000 >= when)
-  if (next === 0) return [points[0].lon, points[0].lat]
-  const b = points.at(next)!
-  if (next === -1) return [b.lon, b.lat]
-  const a = points[next - 1]
+  if (next === 0) return alongLine(route, 0)
+  if (next === -1) return alongLine(route, 1)
+  const [a, b] = [points[next - 1], points[next]]
   const from = Date.parse(a.eta) / 1000
   const span = Date.parse(b.eta) / 1000 - from
-  const share = span ? (when - from) / span : 1
-  return [a.lon + (b.lon - a.lon) * share, a.lat + (b.lat - a.lat) * share]
+  const mile = a.mile + (b.mile - a.mile) * (span ? (when - from) / span : 1)
+  return alongLine(route, mile / route.distance_miles)
+}
+
+const lengths = new WeakMap<Route['line'], number[]>()
+
+/** The point a share of the way along the drawn line, so the truck stays on the road. */
+function alongLine({ line }: Route, share: number): [number, number] {
+  let ends = lengths.get(line)
+  if (!ends) {
+    let total = 0
+    ends = line.map(([lon, lat], i) => {
+      if (i > 0) {
+        const [lon0, lat0] = line[i - 1]
+        const squeeze = Math.cos(((lat + lat0) / 2) * (Math.PI / 180))
+        total += Math.hypot((lon - lon0) * squeeze, lat - lat0)
+      }
+      return total
+    })
+    lengths.set(line, ends)
+  }
+  const target = Math.min(Math.max(share, 0), 1) * ends[ends.length - 1]
+  const i = Math.max(
+    1,
+    ends.findIndex((end) => end >= target),
+  )
+  const span = ends[i] - ends[i - 1]
+  const t = span ? (target - ends[i - 1]) / span : 0
+  const [[lon1, lat1], [lon2, lat2]] = [line[i - 1], line[i]]
+  return [lon1 + (lon2 - lon1) * t, lat1 + (lat2 - lat1) * t]
 }
 
 export interface Stretch {

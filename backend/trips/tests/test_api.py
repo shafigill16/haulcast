@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.utils import timezone
@@ -7,7 +8,7 @@ from trips import views
 from trips.domain.forecast import HourlySeries
 from trips.domain.track import RouteTrack
 from trips.providers.errors import NoRoute, ProviderError
-from trips.services import Planner
+from trips.services import Planner, Trip
 
 HOUR = 3600
 
@@ -185,3 +186,34 @@ def test_a_new_load_asks_for_new_routes(plan):
     plan(planner, load_lb=20_000)
     plan(planner, load_lb=45_000)
     assert router.calls == 2
+
+
+def test_arrival_is_right_when_the_clocks_change_on_the_way():
+    chicago = ZoneInfo("America/Chicago")
+    trip = Trip((40, -100), (40, -90), datetime(2027, 3, 13, 20, tzinfo=chicago), 0, 50)
+    route = Planner(Router(), StormInTheSouth()).plan(trip)["routes"][0]
+    start, end = (datetime.fromisoformat(route["checkpoints"][i]["eta"]) for i in (0, -1))
+    assert (end - start).total_seconds() == route["duration_s"]
+    assert start.hour == 20
+
+
+def test_the_plan_names_the_departure_time_zone(plan):
+    assert plan().json()["timezone"] == "America/Chicago"
+
+
+def test_a_short_answer_is_not_kept(plan):
+    """The service was busy for the detours, so the next try must search again."""
+
+    class BusyForDetours(CountingRouter):
+        def routes(self, stops, *args):
+            self.calls += 1
+            if len(stops) > 2:
+                raise ProviderError("busy")
+            return [track(40.0, 8 * HOUR)]
+
+    router = BusyForDetours()
+    planner = Planner(router, StormInTheSouth())
+    plan(planner)
+    before = router.calls
+    plan(planner)
+    assert router.calls > before

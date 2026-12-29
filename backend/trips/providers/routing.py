@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from itertools import accumulate, pairwise
 from math import cos, radians
 from typing import Protocol
@@ -11,7 +11,7 @@ import httpx
 
 from trips.domain.track import LatLon, RouteTrack, haversine_miles
 
-from .errors import NoRoute, ProviderError
+from .errors import NoRoute, ProviderError, reading
 
 METERS_PER_MILE = 1609.344
 KG_PER_LB = 0.45359237
@@ -25,6 +25,8 @@ TRUCK_MAX_KMH = 105
 ROUTES_WANTED = 3
 MAX_DETOUR_FACTOR = 1.6
 SAME_ROUTE_SHARE = 0.85
+
+SERVICE = "The routing service"
 
 
 class Router(Protocol):
@@ -62,13 +64,15 @@ class OsrmRouter:
             "annotations": "duration,distance",
         }
         url = f"{self.base_url}/route/v1/driving/{path}"
-        response = _get(self.client, "The routing service", url, params)
-        body = response.json() if response.status_code in (200, 400) else {}
+        response = _get(self.client, SERVICE, url, params)
+        with reading(SERVICE):
+            body = response.json() if response.status_code in (200, 400) else {}
         if body.get("code") in ("NoRoute", "NoSegment"):
             raise NoRoute("No road route was found between these places.")
         if body.get("code") != "Ok":
             raise ProviderError("The routing service failed. Please try again.")
-        return [self._track(route) for route in body["routes"]]
+        with reading(SERVICE):
+            return [self._track(route) for route in body["routes"]]
 
     @staticmethod
     def _track(route: dict) -> RouteTrack:
@@ -92,6 +96,8 @@ class TomTomRouter:
 
     def routes(self, stops, departure, load_lb):
         path = ":".join(f"{lat},{lon}" for lat, lon in stops)
+        # The form accepts a truck that has just left; TomTom plans only from now on.
+        departure = max(departure, datetime.now(UTC) + timedelta(minutes=1))
         params = {
             "key": self.key,
             "travelMode": "truck",
@@ -106,12 +112,13 @@ class TomTomRouter:
             "extendedRouteRepresentation": ["distance", "travelTime"],
         }
         url = f"{self.base_url}/routing/1/calculateRoute/{path}/json"
-        response = _get(self.client, "The routing service", url, params)
+        response = _get(self.client, SERVICE, url, params)
         if response.status_code == 400 and "NO_ROUTE" in response.text.upper():
             raise NoRoute("No truck route was found between these places.")
         if response.status_code != 200:
             raise ProviderError("The routing service failed. Please try again.")
-        return [self._track(route) for route in response.json()["routes"]]
+        with reading(SERVICE):
+            return [self._track(route) for route in response.json()["routes"]]
 
     @staticmethod
     def _track(route: dict) -> RouteTrack:
@@ -135,16 +142,19 @@ def _between(a: float, b: float, share: float) -> float:
 
 def distinct(tracks: Sequence[RouteTrack]) -> list[RouteTrack]:
     """The tracks in order, without those that mostly repeat an earlier one."""
+    if not tracks:
+        return []
+    # What counts as "the same road" grows with the trip: blocks in a city, miles across a country.
+    cell_miles = min(3.0, max(0.25, tracks[0].length_miles / 100))
     kept: list[tuple[RouteTrack, set]] = []
     for track in tracks:
-        cells = {_coarse(s.lat, s.lon) for s in track.sample(max(1, track.length_miles / 200))}
+        cells = {
+            (round(s.lat * 69 / cell_miles), round(s.lon * 69 / cell_miles))
+            for s in track.sample(cell_miles / 2)
+        }
         if all(len(cells & _widen(other)) / len(cells) < SAME_ROUTE_SHARE for _, other in kept):
             kept.append((track, cells))
     return [track for track, _ in kept]
-
-
-def _coarse(lat: float, lon: float) -> tuple[int, int]:
-    return round(lat * 20), round(lon * 20)
 
 
 def _widen(cells: set) -> set:

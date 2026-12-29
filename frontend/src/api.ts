@@ -44,6 +44,8 @@ export interface Heatmap {
 
 export interface Plan {
   routing: string
+  /** The origin's time zone, in which departure and the forecast hours are read. */
+  timezone: string
   weather_grid_miles: number
   routes: Route[]
   heatmap: Heatmap

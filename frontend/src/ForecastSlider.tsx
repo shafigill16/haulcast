@@ -4,19 +4,20 @@ import Slider from '@mui/material/Slider'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { LEVELS, RISK } from './risk'
-import { duration, localTime } from './trip'
+import { duration, timeIn } from './trip'
 
 interface Props {
   hour: number
-  /** Departure with the offset at the start, so times read as the driver's clock. */
-  departure: string
+  /** Unix seconds. */
+  departure: number
+  timezone: string
   onChange: (hour: number) => void
 }
 
 const MARKS = [0, 12, 24, 36, 48].map((value) => ({ value, label: `${value} h` }))
 
-export default function ForecastSlider({ hour, departure, onChange }: Props) {
-  const shown = new Date(Date.parse(`${departure.slice(0, 16)}Z`) + hour * 3_600_000).toISOString()
+export default function ForecastSlider({ hour, departure, timezone, onChange }: Props) {
+  const shown = timeIn(timezone, departure + hour * 3600)
   const after = Number.isInteger(hour) ? `${hour} h` : duration(hour * 3600)
   return (
     <Paper
@@ -37,13 +38,14 @@ export default function ForecastSlider({ hour, departure, onChange }: Props) {
         direction="row"
         sx={{ justifyContent: 'space-between', alignItems: 'baseline', columnGap: 2 }}
       >
-        <Typography sx={{ fontWeight: 750 }}>{localTime(shown)}</Typography>
+        <Typography sx={{ fontWeight: 750 }}>{shown}</Typography>
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
           {hour === 0 ? 'At departure' : `${after} after departure`}
         </Typography>
       </Stack>
       <Slider
         aria-label="Forecast hour"
+        getAriaValueText={(value) => timeIn(timezone, departure + value * 3600)}
         value={hour}
         min={0}
         max={48}

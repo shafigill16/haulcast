@@ -4,10 +4,12 @@ import { checkpoint, miles, route } from './test/fixtures'
 import {
   duration,
   localTime,
+  nextHour,
   positionAt,
   severityAt,
   shortTime,
   strip,
+  timeIn,
   whyRecommended,
 } from './trip'
 
@@ -93,4 +95,37 @@ describe('firstMessage', () => {
   it('finds a nested field error', () =>
     expect(firstMessage({ origin: { lat: ['Too far north.'] } })).toBe('Too far north.'))
   it('gives nothing for an empty body', () => expect(firstMessage(null)).toBeNull())
+})
+
+describe('timeIn', () => {
+  it('follows the clock change on the way', () => {
+    const departure = Date.parse('2027-03-13T20:00-06:00') / 1000
+    expect(timeIn('America/Chicago', departure + 10 * 3600)).toBe('Sun, Mar 14, 7:00 AM')
+  })
+})
+
+describe('nextHour', () => {
+  it('uses the clock at the origin, whatever the browser says', () => {
+    const now = new Date('2026-12-30T02:10:00Z')
+    expect(nextHour('America/New_York', now)).toBe('2026-12-29T22:00')
+    expect(nextHour('America/Los_Angeles', now)).toBe('2026-12-29T19:00')
+  })
+  it('crosses midnight', () =>
+    expect(nextHour('UTC', new Date('2026-12-31T23:30:00Z'))).toBe('2027-01-01T00:00'))
+})
+
+describe('positionAt on a bend', () => {
+  it('keeps the truck on the road between checkpoints', () => {
+    const bend = route({
+      line: [
+        [-100, 40],
+        [-100, 41],
+        [-98, 41],
+      ],
+    })
+    const [lon, lat] = positionAt(bend, Date.parse('2027-01-02T14:10Z') / 1000)
+    expect(lon).toBeCloseTo(-100)
+    expect(lat).toBeGreaterThan(40)
+    expect(lat).toBeLessThan(41)
+  })
 })

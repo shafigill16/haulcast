@@ -25,7 +25,8 @@ export default function TripMap({ plan, ...map }: Props) {
       {plan && (
         <ForecastSlider
           hour={hour}
-          departure={plan.routes[0].checkpoints[0].eta}
+          departure={plan.heatmap.hours[0]}
+          timezone={plan.timezone}
           onChange={setHour}
         />
       )}

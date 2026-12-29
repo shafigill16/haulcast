@@ -19,7 +19,9 @@ setWorkerUrl(workerUrl)
 
 const STYLE = 'https://tiles.openfreemap.org/styles/positron'
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] }
-const HEAT_MAX_ZOOM = 10
+
+// Roads and towns are clear at this zoom, and the forecast has no finer detail to show.
+const MAX_ZOOM = 11
 
 const levelColor = [
   'match',
@@ -39,9 +41,10 @@ interface Props {
 export default function MapView({ plan, selected, hour, hovered, onSelect }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<MapLibre | null>(null)
-  const select = useRef(onSelect)
+  const popup = useRef(new Popup({ offset: 10 }))
+  const latest = useRef({ onSelect, selected })
   useEffect(() => {
-    select.current = onSelect
+    latest.current = { onSelect, selected }
   })
 
   useEffect(() => {
@@ -50,6 +53,7 @@ export default function MapView({ plan, selected, hour, hovered, onSelect }: Pro
       style: STYLE,
       center: [-97, 39.5],
       zoom: 3.6,
+      maxZoom: MAX_ZOOM,
       dragRotate: false,
       pitchWithRotate: false,
     })
@@ -57,10 +61,16 @@ export default function MapView({ plan, selected, hour, hovered, onSelect }: Pro
     created.addControl(new NavigationControl({ showCompass: false }), 'top-right')
     created.on('load', () => {
       addLayers(created)
-      created.on('click', 'route-hit', (event) =>
-        select.current(event.features![0].properties.index),
-      )
-      created.on('click', 'checkpoints', (event) => showPopup(created, event.features![0]))
+      created.on('click', (event) => {
+        const [checkpoint] = created.queryRenderedFeatures(event.point, { layers: ['checkpoints'] })
+        if (checkpoint) return showPopup(created, popup.current, checkpoint)
+        const hits = created
+          .queryRenderedFeatures(event.point, { layers: ['route-hit'] })
+          .map((feature) => feature.properties.index as number)
+        // Routes share roads. A click on the selected one must not jump to another.
+        const { selected, onSelect } = latest.current
+        if (hits.length && !hits.includes(selected)) onSelect(Math.min(...hits))
+      })
       for (const layer of ['route-hit', 'checkpoints']) {
         created.on('mouseenter', layer, () => (created.getCanvas().style.cursor = 'pointer'))
         created.on('mouseleave', layer, () => (created.getCanvas().style.cursor = ''))
@@ -80,7 +90,6 @@ export default function MapView({ plan, selected, hour, hovered, onSelect }: Pro
       type: 'FeatureCollection',
       features: plan.routes.map((route, index) => ({
         type: 'Feature',
-        id: index,
         properties: { index },
         geometry: { type: 'LineString', coordinates: route.line },
       })),
@@ -94,9 +103,13 @@ export default function MapView({ plan, selected, hour, hovered, onSelect }: Pro
         geometry: { type: 'Point', coordinates: [point.lon, point.lat] },
       })),
     })
-    map.setPaintProperty('heat', 'heatmap-radius', heatRadius(plan.heatmap.step_deg))
     const bounds = new LngLatBounds()
     plan.routes.forEach((route) => route.line.forEach((point) => bounds.extend(point)))
+    map.setPaintProperty(
+      'heat',
+      'heatmap-radius',
+      heatRadius(plan.heatmap.step_deg, bounds.getCenter().lat),
+    )
     map.fitBounds(bounds, { padding: { top: 50, left: 50, right: 60, bottom: 170 }, duration: 900 })
   }, [map, plan])
 
@@ -110,12 +123,16 @@ export default function MapView({ plan, selected, hour, hovered, onSelect }: Pro
 
   useEffect(() => {
     if (!map || !plan) return
-    plan.routes.forEach((_, id) =>
-      map.setFeatureState({ source: 'routes', id }, { selected: id === selected }),
-    )
+    const route = plan.routes[selected]
+    popup.current.remove()
+    source(map, 'selected').setData({
+      type: 'Feature',
+      properties: {},
+      geometry: { type: 'LineString', coordinates: route.line },
+    })
     source(map, 'checkpoints').setData({
       type: 'FeatureCollection',
-      features: plan.routes[selected].checkpoints.map((point) => ({
+      features: route.checkpoints.map((point) => ({
         type: 'Feature',
         properties: { level: point.level, checkpoint: JSON.stringify(point) },
         geometry: { type: 'Point', coordinates: [point.lon, point.lat] },
@@ -175,23 +192,18 @@ function source(map: MapLibre, id: string): GeoJSONSource {
 
 /**
  * Pixels per grid step, doubling with every zoom. The kernel and `heatmap-intensity` are matched to
- * this spacing, so the density on the map equals the risk itself and the colours mean the levels.
+ * this spacing at 40 degrees north, so the density on the map equals the risk itself and the colours
+ * mean the levels. Mercator spreads the points further apart to the north, so the radius follows.
  */
-function heatRadius(step: number): ExpressionSpecification {
-  const pixels = (zoom: number) => ((step * 512) / 360) * 2 ** zoom * 2.4
-  return [
-    'interpolate',
-    ['exponential', 2],
-    ['zoom'],
-    0,
-    pixels(0),
-    HEAT_MAX_ZOOM,
-    pixels(HEAT_MAX_ZOOM),
-  ]
+function heatRadius(step: number, latitude: number): ExpressionSpecification {
+  const cos = (degrees: number) => Math.cos((degrees * Math.PI) / 180)
+  const spread = Math.sqrt(cos(40) / cos(latitude))
+  const pixels = (zoom: number) => ((step * 512) / 360) * 2 ** zoom * 2.4 * spread
+  return ['interpolate', ['exponential', 2], ['zoom'], 0, pixels(0), MAX_ZOOM, pixels(MAX_ZOOM)]
 }
 
 function addLayers(map: MapLibre) {
-  for (const id of ['heat', 'routes', 'checkpoints'])
+  for (const id of ['heat', 'routes', 'selected', 'checkpoints'])
     map.addSource(id, { type: 'geojson', data: EMPTY })
   const labels = map.getStyle().layers.find((layer) => layer.type === 'symbol')?.id
   map.addLayer(
@@ -232,29 +244,35 @@ function addLayers(map: MapLibre) {
     },
     labels,
   )
-  const chosen = ['boolean', ['feature-state', 'selected'], false] as ExpressionSpecification
-  const line = {
+  // The selected route is drawn again on top, because routes share roads.
+  const styles = [
+    { source: 'routes', color: '#7d919d', width: 3, edge: 6 },
+    { source: 'selected', color: '#1f4e8c', width: 5, edge: 9 },
+  ]
+  const layout = { 'line-join': 'round', 'line-cap': 'round' } as const
+  for (const { source, color, width, edge } of styles) {
+    map.addLayer({
+      id: `${source}-edge`,
+      type: 'line',
+      source,
+      layout,
+      paint: { 'line-color': '#fff', 'line-width': edge },
+    })
+    map.addLayer({
+      id: `${source}-line`,
+      type: 'line',
+      source,
+      layout,
+      paint: { 'line-color': color, 'line-width': width },
+    })
+  }
+  // A wide invisible line makes a route easy to click or tap.
+  map.addLayer({
+    id: 'route-hit',
     type: 'line',
     source: 'routes',
-    layout: { 'line-join': 'round', 'line-cap': 'round' },
-  } as const
-  map.addLayer({
-    ...line,
-    id: 'route-case',
-    paint: { 'line-color': '#fff', 'line-width': ['case', chosen, 9, 6] },
-  })
-  map.addLayer({
-    ...line,
-    id: 'route-line',
-    paint: {
-      'line-color': ['case', chosen, '#1f4e8c', '#7d919d'],
-      'line-width': ['case', chosen, 5, 3],
-    },
-  })
-  map.addLayer({
-    ...line,
-    id: 'route-hit',
-    paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 22 },
+    layout,
+    paint: { 'line-opacity': 0, 'line-width': 22 },
   })
   map.addLayer({
     id: 'checkpoints',
@@ -269,7 +287,7 @@ function addLayers(map: MapLibre) {
   })
 }
 
-function showPopup(map: MapLibre, feature: Feature) {
+function showPopup(map: MapLibre, popup: Popup, feature: Feature) {
   const point: Checkpoint = JSON.parse(feature.properties!.checkpoint)
   const lines = [
     `Mile ${Math.round(point.mile)}: ${RISK[point.level].label} risk`,
@@ -287,5 +305,5 @@ function showPopup(map: MapLibre, feature: Feature) {
     if (i === 0) row.style.fontWeight = '750'
     body.append(row)
   })
-  new Popup({ offset: 10 }).setLngLat([point.lon, point.lat]).setDOMContent(body).addTo(map)
+  popup.setLngLat([point.lon, point.lat]).setDOMContent(body).addTo(map)
 }

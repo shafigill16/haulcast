@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
 import { plan } from './test/fixtures'
+import { nextHour } from './trip'
 
 // WebGL does not exist in jsdom. The map is checked in a real browser.
 vi.mock('./MapView', () => ({ default: () => <div data-testid="map" /> }))
@@ -65,6 +66,12 @@ it('shows the server message when planning fails', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('The weather service is busy.')
 })
 
+it('starts the departure at the next hour where the trip starts', async () => {
+  render(<App />)
+  await choose('From', 'Denver', /Denver/)
+  expect(screen.getByLabelText('Departure')).toHaveValue(nextHour('America/Denver'))
+})
+
 it('does not send a trip without places', async () => {
   render(<App />)
   await userEvent.click(screen.getByRole('button', { name: 'Compare routes' }))
@@ -78,6 +85,7 @@ it('moves the forecast hour with the slider', async () => {
   const slider = await screen.findByRole('slider', { name: 'Forecast hour' })
   fireEvent.change(slider, { target: { value: 12 } })
   await waitFor(() => expect(screen.getByText('12 h after departure')).toBeInTheDocument())
+  expect(slider).toHaveAttribute('aria-valuetext', expect.stringMatching(/[AP]M$/))
 })
 
 it('lists every checkpoint of a route on request', async () => {

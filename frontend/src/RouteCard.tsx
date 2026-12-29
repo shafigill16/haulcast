@@ -8,7 +8,7 @@ import TableCell from '@mui/material/TableCell'
 import TableHead from '@mui/material/TableHead'
 import TableRow from '@mui/material/TableRow'
 import Typography from '@mui/material/Typography'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import type { Checkpoint, Level, Route } from './api'
 import { LEVELS, RISK } from './risk'
 import RiskStrip from './RiskStrip'
@@ -17,20 +17,21 @@ import { duration, localTime, shortTime } from './trip'
 interface Props {
   route: Route
   selected: boolean
-  onSelect: () => void
+  onSelect: (index: number) => void
   onHover: (checkpoint: Checkpoint | null) => void
 }
 
-export default function RouteCard({ route, selected, onSelect, onHover }: Props) {
+export default memo(function RouteCard({ route, selected, onSelect, onHover }: Props) {
   const [open, setOpen] = useState(false)
   const recommended = route.rank === 1 && route.is_open
+  const select = () => onSelect(route.rank - 1)
   const badge = recommended ? 'Recommended' : route.is_open ? null : 'No Travel'
 
   return (
     <Box
       component="article"
       aria-label={`Route ${route.rank}`}
-      onClick={onSelect}
+      onClick={select}
       sx={{
         px: 2.5,
         py: 2,
@@ -50,7 +51,7 @@ export default function RouteCard({ route, selected, onSelect, onHover }: Props)
             component="button"
             type="button"
             aria-pressed={selected}
-            onClick={onSelect}
+            onClick={select}
             sx={{
               all: 'unset',
               cursor: 'pointer',
@@ -98,7 +99,7 @@ export default function RouteCard({ route, selected, onSelect, onHover }: Props)
       </Collapse>
     </Box>
   )
-}
+})
 
 function Miles({ level, miles }: { level: Level; miles: number }) {
   return (
@@ -152,6 +153,11 @@ function CheckpointTable({
                 >
                   {RISK[point.level].label}
                 </Box>
+                {point.reasons
+                  .filter((reason) => reason.includes('load'))
+                  .map((reason) => (
+                    <div key={reason}>{reason}</div>
+                  ))}
               </TableCell>
             </TableRow>
           ))}

@@ -7,7 +7,7 @@ from trips.domain.track import RouteTrack
 from trips.providers.errors import NoRoute, ProviderError
 from trips.providers.routing import OsrmRouter, TomTomRouter, distinct, three_routes
 
-DEPART = datetime(2027, 1, 2, 12, tzinfo=UTC)
+DEPART = datetime(2090, 1, 2, 12, tzinfo=UTC)
 A, B = (40.0, -100.0), (40.0, -90.0)
 
 
@@ -74,7 +74,7 @@ def test_tomtom_sends_a_loaded_truck_and_fills_progress_gaps():
     assert seen["travelMode"] == "truck"
     assert int(seen["vehicleWeight"]) == 34019  # 40,000 lb load + 35,000 lb empty truck
     assert seen["vehicleMaxSpeed"] == "105"  # km/h, 65 mph
-    assert seen["departAt"] == "2027-01-02T12:00:00Z"
+    assert seen["departAt"] == "2090-01-02T12:00:00Z"
     assert route.miles == pytest.approx([0, 1, 2])
     assert route.seconds == pytest.approx([0, 50, 100])
 
@@ -137,3 +137,43 @@ def test_a_detour_that_only_backtracks_is_not_a_new_route():
             return [RouteTrack(points, miles, [float(m) for m in miles])]
 
     assert len(three_routes(DeadEnd(), A, B, DEPART, 0)) == 1
+
+
+def line(length_miles, shift=lambda mile: 0.0, step=0.5):
+    count = round(length_miles / step)
+    miles = [i * step for i in range(count + 1)]
+    points = [(40 + shift(m) / 69, -120 + m / 52.9) for m in miles]
+    return RouteTrack(points, miles, miles)
+
+
+@pytest.mark.parametrize("length", [300, 1850, 2200, 2900])
+@pytest.mark.parametrize("detour", [1, 3, 5, 7])
+def test_a_small_local_detour_is_the_same_route_at_any_length(length, detour):
+    aside = line(length, lambda mile: 4 if 100 < mile < 100 + detour else 0)
+    late = RouteTrack(aside.points[3:], [m - 1.5 for m in aside.miles[3:]], aside.seconds[3:])
+    assert len(distinct([line(length), late])) == 1
+
+
+def test_parallel_roads_are_different_on_a_short_trip():
+    assert len(distinct([line(31), line(31, lambda mile: 3.5)])) == 2
+
+
+@pytest.mark.parametrize("router", [OsrmRouter, lambda c: TomTomRouter(c, "secret-key")])
+@pytest.mark.parametrize(
+    "answer", [{"text": "<html>"}, {"json": {"code": "Ok"}}, {"json": {"routes": [{"legs": []}]}}]
+)
+def test_a_malformed_answer_is_a_provider_error(router, answer):
+    with pytest.raises(ProviderError):
+        router(client(lambda r: httpx.Response(200, **answer))).routes([A, B], DEPART, 0)
+
+
+def test_tomtom_is_never_asked_about_the_past():
+    seen = {}
+
+    def handler(request):
+        seen.update(request.url.params)
+        return httpx.Response(500)
+
+    with pytest.raises(ProviderError):
+        TomTomRouter(client(handler), "k").routes([A, B], datetime(2020, 1, 1, tzinfo=UTC), 0)
+    assert datetime.fromisoformat(seen["departAt"]) > datetime.now(UTC)

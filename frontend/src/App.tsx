@@ -1,7 +1,7 @@
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { planTrip, type Checkpoint, type Plan, type TripRequest } from './api'
 import RouteCard from './RouteCard'
 import TripForm from './TripForm'
@@ -15,7 +15,7 @@ export default function App() {
   const [selected, setSelected] = useState(0)
   const [hovered, setHovered] = useState<Checkpoint | null>(null)
 
-  async function compare(trip: TripRequest) {
+  const compare = useCallback(async (trip: TripRequest) => {
     setBusy(true)
     setError(null)
     try {
@@ -28,7 +28,7 @@ export default function App() {
     } finally {
       setBusy(false)
     }
-  }
+  }, [])
 
   return (
     <Box
@@ -76,7 +76,7 @@ export default function App() {
                   key={route.rank}
                   route={route}
                   selected={index === selected}
-                  onSelect={() => setSelected(index)}
+                  onSelect={setSelected}
                   onHover={setHovered}
                 />
               ))}

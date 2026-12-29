@@ -6,9 +6,10 @@ import TextField from '@mui/material/TextField'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import Typography from '@mui/material/Typography'
-import { useState, type FormEvent } from 'react'
+import { memo, useState, type FormEvent } from 'react'
 import type { Place, TripRequest } from './api'
 import PlaceField from './PlaceField'
+import { nextHour } from './trip'
 
 interface Props {
   busy: boolean
@@ -17,10 +18,12 @@ interface Props {
 
 type Errors = Partial<Record<'origin' | 'destination' | 'departure' | 'load', string>>
 
-export default function TripForm({ busy, onSubmit }: Props) {
+export default memo(function TripForm({ busy, onSubmit }: Props) {
   const [origin, setOrigin] = useState<Place | null>(null)
   const [destination, setDestination] = useState<Place | null>(null)
-  const [departure, setDeparture] = useState(nextHour)
+  // Until the driver picks a time, it is the next hour on the clock at the origin.
+  const [chosen, setChosen] = useState<string | null>(null)
+  const departure = chosen ?? nextHour(origin?.timezone)
   const [load, setLoad] = useState('35000')
   const [interval, setInterval] = useState<TripRequest['interval_miles']>(25)
   const [errors, setErrors] = useState<Errors>({})
@@ -55,7 +58,7 @@ export default function TripForm({ busy, onSubmit }: Props) {
           label="Departure"
           type="datetime-local"
           value={departure}
-          onChange={(event) => setDeparture(event.target.value)}
+          onChange={(event) => setChosen(event.target.value)}
           error={Boolean(errors.departure)}
           helperText={errors.departure ?? 'Local time at the start'}
           slotProps={{ inputLabel: { shrink: true } }}
@@ -106,11 +109,4 @@ export default function TripForm({ busy, onSubmit }: Props) {
       )}
     </Stack>
   )
-}
-
-function nextHour(): string {
-  const now = new Date()
-  now.setHours(now.getHours() + 1, 0, 0, 0)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:00`
-}
+})

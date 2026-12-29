@@ -11,7 +11,7 @@ from django.core.cache import cache
 from trips.domain.forecast import HourlySeries
 from trips.domain.track import LatLon
 
-from .errors import ProviderError
+from .errors import ProviderError, reading
 
 URL = "https://api.open-meteo.com/v1/forecast"
 PLACES_PER_REQUEST = 100
@@ -31,14 +31,17 @@ class OpenMeteo:
         cached = cache.get_many(keys.values())
         found = {cell: cached[key] for cell, key in keys.items() if key in cached}
         missing = [cell for cell in keys if cell not in found]
+
+        def load(batch: Sequence[LatLon]) -> dict[LatLon, HourlySeries]:
+            fresh = self._fetch(batch, first, last)
+            # Kept at once: if another batch fails, a retry does not pay for this one again.
+            cache.set_many({keys[cell]: series for cell, series in fresh.items()}, CACHE_SECONDS)
+            return fresh
+
         with ThreadPoolExecutor(4) as pool:
-            batches = pool.map(
-                lambda batch: self._fetch(batch, first, last),
-                batched(missing, PLACES_PER_REQUEST, strict=False),
-            )
-            fresh = {cell: series for batch in batches for cell, series in batch.items()}
-        cache.set_many({keys[cell]: series for cell, series in fresh.items()}, CACHE_SECONDS)
-        return found | fresh
+            for fresh in pool.map(load, batched(missing, PLACES_PER_REQUEST, strict=False)):
+                found |= fresh
+        return found
 
     def _fetch(self, cells: Sequence[LatLon], first: str, last: str) -> dict[LatLon, HourlySeries]:
         params = {
@@ -60,9 +63,10 @@ class OpenMeteo:
             raise ProviderError("The weather service is busy. Please try again in a minute.")
         if response.status_code != 200:
             raise ProviderError("The weather service failed. Please try again.")
-        body = response.json()
-        places = body if isinstance(body, list) else [body]
-        return {cell: _series(place) for cell, place in zip(cells, places, strict=True)}
+        with reading("The weather service"):
+            body = response.json()
+            places = body if isinstance(body, list) else [body]
+            return {cell: _series(place) for cell, place in zip(cells, places, strict=True)}
 
 
 def _series(place: dict) -> HourlySeries:

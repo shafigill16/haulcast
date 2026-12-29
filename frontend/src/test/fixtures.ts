@@ -41,6 +41,7 @@ export function miles(changes: Partial<Route['miles_by_level']>): Route['miles_b
 
 export const plan: Plan = {
   routing: 'TomTom (truck profile)',
+  timezone: 'America/Chicago',
   weather_grid_miles: 3,
   routes: [
     route(),

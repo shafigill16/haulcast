@@ -1,7 +1,7 @@
 """Plans one trip: routes, checkpoints, weather on arrival, risk, ranking and heatmap."""
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import cache
 from hashlib import sha256
 from zoneinfo import ZoneInfo
@@ -16,7 +16,7 @@ from .domain.heat import refine
 from .domain.recommend import RouteScore, rank, score_route
 from .domain.risk import assess, severity
 from .domain.track import LatLon, RouteTrack
-from .providers.routing import OsrmRouter, Router, TomTomRouter, three_routes
+from .providers.routing import ROUTES_WANTED, OsrmRouter, Router, TomTomRouter, three_routes
 from .providers.weather import OpenMeteo
 
 # The free weather plan counts every place as a call and allows 600 a minute, 10,000 a day.
@@ -64,6 +64,7 @@ class Planner:
         order = rank([score for score, _ in routes])
         return {
             "routing": self.router.name,
+            "timezone": str(trip.departure.tzinfo),
             "weather_grid_miles": round(step * MILES_PER_DEGREE),
             "routes": [routes[i][1] | {"rank": n} for n, i in enumerate(order, start=1)],
             "heatmap": self._heatmap(heat_step, heat_cells, set(snapped), weather, start, trip),
@@ -76,7 +77,9 @@ class Planner:
         tracks = caches["routes"].get(key)
         if tracks is None:
             tracks = three_routes(self.router, *search)
-            caches["routes"].set(key, tracks, ROUTE_CACHE_SECONDS)
+            # Fewer may only mean the service was busy, so the next try searches again.
+            if len(tracks) == ROUTES_WANTED:
+                caches["routes"].set(key, tracks, ROUTE_CACHE_SECONDS)
         return tracks
 
     @staticmethod
@@ -100,8 +103,10 @@ class Planner:
         self, track: RouteTrack, samples, series: list[HourlySeries], trip: Trip
     ) -> tuple[RouteScore, dict]:
         checkpoints, levels = [], []
+        # In UTC, because adding hours to a local time is wrong on the night the clocks change.
+        departure = trip.departure.astimezone(UTC)
         for sample, place in zip(samples, series, strict=True):
-            eta = trip.departure + timedelta(seconds=sample.seconds)
+            eta = departure + timedelta(seconds=sample.seconds)
             when = eta.timestamp()
             now = place.at(when)
             result = assess(now, trip.load_lb)

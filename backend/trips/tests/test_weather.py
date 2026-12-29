@@ -55,3 +55,27 @@ def test_second_request_is_served_from_the_cache():
 def test_rate_limit_is_a_provider_error():
     with pytest.raises(ProviderError):
         service([], status=429).series([(1.0, 1.0), (2.0, 2.0)], 0, HOUR)
+
+
+def test_a_failed_batch_does_not_waste_the_others():
+    calls = []
+
+    def handler(request):
+        lats = request.url.params["latitude"].split(",")
+        calls.append(len(lats))
+        if len(lats) == 50 and calls.count(50) == 1:
+            return httpx.Response(429)
+        return httpx.Response(200, json=[payload(float(lat)) for lat in lats])
+
+    weather = OpenMeteo(httpx.Client(transport=httpx.MockTransport(handler)))
+    cells = [(float(i % 80), float(i)) for i in range(150)]
+    with pytest.raises(ProviderError):
+        weather.series(cells, 0, HOUR)
+    weather.series(cells, 0, HOUR)
+    assert sorted(calls) == [50, 50, 100]
+
+
+def test_a_malformed_forecast_is_a_provider_error():
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, json={"oops": 1}))
+    with pytest.raises(ProviderError):
+        OpenMeteo(httpx.Client(transport=transport)).series([(1.0, 1.0)], 0, HOUR)
