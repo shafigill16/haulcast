@@ -116,7 +116,7 @@ class Planner:
             "arrival": checkpoints[-1]["eta"],
             "is_open": score.is_open,
             "max_level": max(levels).name,
-            "average_risk": round(score.average_risk, 2),
+            "average_risk": round(score.average_risk, 1),
             "miles_by_level": {k.name: round(v, 1) for k, v in score.miles_by_level.items()},
             "line": [
                 [round(lon, 5), round(lat, 5)]

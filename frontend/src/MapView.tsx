@@ -178,7 +178,7 @@ function source(map: MapLibre, id: string): GeoJSONSource {
  * this spacing, so the density on the map equals the risk itself and the colours mean the levels.
  */
 function heatRadius(step: number): ExpressionSpecification {
-  const pixels = (zoom: number) => ((step * 512) / 360) * 2 ** zoom * 1.82
+  const pixels = (zoom: number) => ((step * 512) / 360) * 2 ** zoom * 2.4
   return [
     'interpolate',
     ['exponential', 2],
@@ -201,7 +201,7 @@ function addLayers(map: MapLibre) {
       source: 'heat',
       paint: {
         'heatmap-weight': ['coalesce', ['feature-state', 'risk'], 0],
-        'heatmap-intensity': 1.4,
+        'heatmap-intensity': 0.82,
         'heatmap-opacity': 0.75,
         'heatmap-color': [
           'interpolate',

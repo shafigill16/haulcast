@@ -23,9 +23,9 @@ export default function ForecastSlider({ hour, departure, onChange }: Props) {
       elevation={3}
       sx={{
         position: 'absolute',
-        left: 16,
-        right: 16,
-        bottom: 28,
+        left: { xs: 8, md: 16 },
+        right: { xs: 8, md: 16 },
+        bottom: { xs: 44, md: 28 },
         mx: 'auto',
         maxWidth: 680,
         px: 3,

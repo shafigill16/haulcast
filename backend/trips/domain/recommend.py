@@ -21,7 +21,8 @@ class RouteScore:
         """Fewest Severe miles, fewest High miles, lowest average risk, shortest time.
 
         Routes with No Travel miles come after every open route. Miles are compared to the whole
-        mile and risk to two decimals: finer differences are sampling noise, not safety.
+        mile and average risk to a tenth of a level: finer differences are forecast noise, and
+        chasing them would trade hours of driving for nothing.
         """
         miles = self.miles_by_level
         return (
@@ -29,7 +30,7 @@ class RouteScore:
             round(miles[RiskLevel.NO_TRAVEL]),
             round(miles[RiskLevel.SEVERE]),
             round(miles[RiskLevel.HIGH]),
-            round(self.average_risk, 2),
+            round(self.average_risk, 1),
             self.duration_s,
         )
 

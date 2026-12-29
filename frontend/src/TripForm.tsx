@@ -50,7 +50,7 @@ export default function TripForm({ busy, onSubmit }: Props) {
         error={errors.destination}
         onChange={setDestination}
       />
-      <Box sx={{ display: 'grid', gridTemplateColumns: '3fr 2fr', gap: 1.5 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '3fr 2fr' }, gap: 1.5 }}>
         <TextField
           label="Departure"
           type="datetime-local"
@@ -86,7 +86,11 @@ export default function TripForm({ busy, onSubmit }: Props) {
           onChange={(_, value) => value && setInterval(value)}
         >
           {([10, 25, 50] as const).map((miles) => (
-            <ToggleButton key={miles} value={miles} sx={{ px: 1.75, py: 0.5 }}>
+            <ToggleButton
+              key={miles}
+              value={miles}
+              sx={{ px: 1.75, py: 0.5, whiteSpace: 'nowrap' }}
+            >
               {miles} mi
             </ToggleButton>
           ))}

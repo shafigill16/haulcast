@@ -90,7 +90,7 @@ export function whyRecommended(routes: Route[]): string {
     }
   }
   if (best.average_risk !== next.average_risk) {
-    return `Lowest average risk: ${best.average_risk.toFixed(2)}, against ${next.average_risk.toFixed(2)} on the next best route.${cost}`
+    return `Lowest average risk: ${best.average_risk.toFixed(1)}, against ${next.average_risk.toFixed(1)} on the next best route.${cost}`
   }
   return `Weather risk is equal on the best two routes, and this one is ${duration(next.duration_s - best.duration_s)} faster.`
 }

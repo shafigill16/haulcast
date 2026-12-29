@@ -52,3 +52,7 @@ def test_miles_add_up_with_a_short_last_segment():
 def test_route_open_only_without_no_travel_miles():
     assert make(severe=1).is_open
     assert not make(no_travel=0.1).is_open
+
+
+def test_a_tiny_risk_difference_does_not_cost_hours():
+    assert rank([make(avg=0.18, seconds=55_800), make(avg=0.23, seconds=47_200)])[0] == 1
