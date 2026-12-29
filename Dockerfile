@@ -17,4 +17,4 @@ USER nobody
 EXPOSE 8000
 # One process, so every request shares the forecast cache and the rate limits. Threads do the waiting.
 CMD ["gunicorn", "config.wsgi", "--bind", "0.0.0.0:8000", "--worker-tmp-dir", "/dev/shm", \
-     "--threads", "8", "--timeout", "90"]
+     "--threads", "8", "--timeout", "90", "--no-control-socket"]
